@@ -1104,10 +1104,30 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
   }, [activities, activeEvent]);
 
   const availableGroups = useMemo(() => {
+    const roundGroups = activeRound?.groups || [];
+    if (roundGroups.length > 0) {
+      return roundGroups.map((g, idx) => {
+        const ids = [];
+        (g.matches || []).forEach((m) => {
+          [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
+            if (pid && !ids.includes(pid)) ids.push(pid);
+          });
+        });
+        return {
+          id: g.id || `group-${idx + 1}`,
+          name: g.name || `Group ${idx + 1}`,
+          ids
+        };
+      });
+    }
     if (!activeEvent?.roster) return [];
-    const set = new Set(activeEvent.roster.map((p) => p.group || 1));
-    return Array.from(set).sort((a, b) => a - b);
-  }, [activeEvent]);
+    const nums = Array.from(new Set(activeEvent.roster.map((p) => p.group || 1))).sort((a, b) => a - b);
+    return nums.map((num) => ({
+      id: `legacy-${num}`,
+      name: `Group ${num}`,
+      ids: activeEvent.roster.filter((p) => (p.group || 1) === num).map((p) => p.playerId)
+    }));
+  }, [activeEvent, activeRound]);
 
   const handleScoreMatchGroup = (group) => {
     const ids = [];
@@ -1389,36 +1409,27 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
 
   const filteredScorecardPlayers = useMemo(() => {
     if (!activeEvent?.roster) return [];
+    const rosterByIds = (ids) =>
+      (ids || [])
+        .map((pid) => activeEvent.roster.find((p) => p.playerId === pid))
+        .filter(Boolean);
+
     if (scorecardFilter === 'matchGroup' && selectedMatchGroup?.ids?.length) {
-      return activeEvent.roster.filter((p) => selectedMatchGroup.ids.includes(p.playerId));
+      return rosterByIds(selectedMatchGroup.ids);
     }
     if (scorecardFilter === 'mine' && playingAsPlayer) return [playingAsPlayer];
     if (scorecardFilter === 'myGroup' && playingAsPlayer) {
-      // Prefer the active round's match group if this player is paired in it
-      const roundGroup = (activeRound?.groups || []).find((g) =>
-        (g.matches || []).some(
-          (m) =>
-            (m.sideA || []).includes(playingAsPlayer.playerId) ||
-            (m.sideB || []).includes(playingAsPlayer.playerId)
-        )
-      );
-      if (roundGroup) {
-        const ids = [];
-        (roundGroup.matches || []).forEach((m) => {
-          [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
-            if (pid && !ids.includes(pid)) ids.push(pid);
-          });
-        });
-        return activeEvent.roster.filter((p) => ids.includes(p.playerId));
-      }
+      const myGroup = availableGroups.find((g) => g.ids.includes(playingAsPlayer.playerId));
+      if (myGroup) return rosterByIds(myGroup.ids);
       return activeEvent.roster.filter((p) => (p.group || 1) === (playingAsPlayer.group || 1));
     }
     if (scorecardFilter.startsWith('group-')) {
-      const g = Number(scorecardFilter.replace('group-', ''));
-      return activeEvent.roster.filter((p) => (p.group || 1) === g);
+      const targetId = scorecardFilter.replace('group-', '');
+      const matched = availableGroups.find((g) => String(g.id) === targetId);
+      if (matched) return rosterByIds(matched.ids);
     }
     return activeEvent.roster;
-  }, [activeEvent, activeRound, scorecardFilter, playingAsPlayer, selectedMatchGroup]);
+  }, [activeEvent, availableGroups, scorecardFilter, playingAsPlayer, selectedMatchGroup]);
 
   const handleCopyGroupText = async () => {
     if (!activeEvent || !activeRound) return;
