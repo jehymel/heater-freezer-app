@@ -596,7 +596,26 @@ export default function App() {
       console.error('Add course error:', err);
     }
   };
-
+const handleSaveScannedCourse = async ({ name, tees, holes }) => {
+    if (!user || !name.trim()) return;
+    const id = `crs_${Date.now()}`;
+    const parTotal = holes.reduce((s, h) => s + (Number(h.par) || 4), 0);
+    const newCourse = {
+      id,
+      name: name.trim(),
+      tees: tees.trim() || 'Member Tees',
+      parTotal,
+      holes
+    };
+    try {
+      await setDoc(publicDoc('golf_courses', id), newCourse);
+      setEditingCourseId(id);
+      showToast(`Saved ${newCourse.name} (${newCourse.tees}) to Course Library`);
+    } catch (err) {
+      console.error('Save scanned course error:', err);
+      showToast('Failed to save scanned course', 'error');
+    }
+  };
   const handleUpdateCourseHole = async (courseObj, holeIdx, field, val) => {
     if (!user) return;
     const nextHoles = courseObj.holes.map((h, idx) =>
@@ -1704,6 +1723,7 @@ export default function App() {
             newCourseTees={newCourseTees}
             setNewCourseTees={setNewCourseTees}
             handleAddCourse={handleAddCourse}
+            handleSaveScannedCourse={handleSaveScannedCourse}
             editingCourseId={editingCourseId}
             setEditingCourseId={setEditingCourseId}
             handleUpdateCourseHole={handleUpdateCourseHole}
