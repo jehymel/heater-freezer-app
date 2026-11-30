@@ -1,6 +1,7 @@
 // src/ScorecardTab.jsx
 // Mobile-first live score entry for both 4-player individual rounds and 2-pair Captain's Choice rounds.
-// Locks score entry on non-active rounds for players (with one-tap jump to the Active round).
+// Locks score entry on non-active rounds for players (with one-tap jump to the Active round)
+// and syncs Group filter pills directly with the active round's Matches/Pairings.
 
 import React from 'react';
 import {
@@ -62,6 +63,10 @@ export default function ScorecardTab({
   } = helpers;
 
   const isRoundLive = activeRound?.status === 'live';
+
+  const myRoundGroup = playingAsPlayer
+    ? availableGroups.find((g) => g.ids?.includes(playingAsPlayer.playerId))
+    : null;
 
   return (
     <div className="space-y-4">
@@ -182,7 +187,7 @@ export default function ScorecardTab({
                     : 'bg-white text-stone-700 border-stone-200'
                 }`}
               >
-                My Group (G{playingAsPlayer.group || 1})
+                My Group{myRoundGroup ? ` (${myRoundGroup.name})` : ''}
               </button>
               <button
                 onClick={() => setScorecardFilter('mine')}
@@ -208,15 +213,15 @@ export default function ScorecardTab({
           </button>
           {availableGroups.map((g) => (
             <button
-              key={g}
-              onClick={() => setScorecardFilter(`group-${g}`)}
+              key={g.id}
+              onClick={() => setScorecardFilter(`group-${g.id}`)}
               className={`px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
-                scorecardFilter === `group-${g}`
+                scorecardFilter === `group-${g.id}`
                   ? `${theme.pillActive} border-transparent`
                   : 'bg-white text-stone-600 border-stone-200'
               }`}
             >
-              Group {g}
+              {g.name}
             </button>
           ))}
         </div>
