@@ -2233,16 +2233,6 @@ export default function App() {
     }
     return activeEvent.roster;
   }, [activeEvent, scorecardFilter, playingAsPlayer, selectedMatchGroup]);
- 
-    if (scorecardFilter === 'myGroup' && playingAsPlayer) {
-      return activeEvent.roster.filter((p) => (p.group || 1) === (playingAsPlayer.group || 1));
-    }
-    if (scorecardFilter.startsWith('group-')) {
-      const g = Number(scorecardFilter.replace('group-', ''));
-      return activeEvent.roster.filter((p) => (p.group || 1) === g);
-    }
-    return activeEvent.roster;
-  }, [activeEvent, scorecardFilter, playingAsPlayer]);
 
   // Copy Group Text Summary
   const handleCopyGroupText = async () => {
