@@ -55,7 +55,11 @@ import {
 } from 'lucide-react';
 import RoundMatches from './RoundMatches';
 import ChampionshipBoard from './ChampionshipBoard';
-import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
+import {
+  ROUND_FORMATS as MATCH_FORMATS,
+  getScrambleTeamHandicap,
+  getStrokesForHole
+} from './formats';
 
 // ============================================================================
 // FIREBASE INITIALIZATION (OUTSIDE COMPONENT - MANDATORY PATTERN)
@@ -1146,7 +1150,7 @@ export default function App() {
   const [leaderboardScope, setLeaderboardScope] = useState('overall'); // 'overall' | 'round'
   const [leaderboardMode, setLeaderboardMode] = useState('net'); // 'net' | 'gross' | 'stableford' | 'teams'
   const [activeHoleIdx, setActiveHoleIdx] = useState(0);
-  const [scorecardFilter, setScorecardFilter] = useState('myGroup'); // 'matchGroup' | 'myGroup' | 'mine' | 'all' | 'group-X'
+  const [scorecardFilter, setScorecardFilter] = useState('myGroup'); // 'matchGroup' | 'myGroup' | 'mine' | 'all' | 'group-X' | 'cc-group-X'
   const [selectedMatchGroup, setSelectedMatchGroup] = useState(null);
   const [skinsMode, setSkinsMode] = useState('net'); // 'net' | 'gross'
 
@@ -1935,7 +1939,7 @@ export default function App() {
   const targetRoundsForLeaderboard = useMemo(() => {
     if (!activeEvent?.rounds?.length) return [];
     if (leaderboardScope === 'round' && activeRound) return [activeRound];
-    return activeEvent.rounds;
+    return activeEvent.rounds.filter((r) => r.format !== 'best_ball_captains_choice');
   }, [activeEvent, activeRound, leaderboardScope]);
 
   const leaderboardRows = useMemo(() => {
@@ -2161,10 +2165,258 @@ export default function App() {
       });
     });
     if (ids.length > 0) {
-      setSelectedMatchGroup({ name: group.name || 'Match Group', ids });
+      setSelectedMatchGroup({ groupId: group.id, name: group.name || 'Match Group', ids });
       setScorecardFilter('matchGroup');
     }
     setActiveTab('scorecard');
+  };
+
+  // Captain's Choice: 2 combined pair scorecards per group (syncs both partners in Firestore)
+  const isCaptainsChoiceRound = activeRound?.format === 'best_ball_captains_choice';
+
+  const roundPairCards = useMemo(() => {
+    if (!activeEvent || !activeRound || !isCaptainsChoiceRound) return [];
+    const rosterById = {};
+    (activeEvent.roster || []).forEach((rp) => {
+      rosterById[rp.playerId] = rp;
+    });
+
+    const cards = [];
+    (activeRound.groups || []).forEach((group, gIdx) => {
+      const groupId = group.id || `group-${gIdx + 1}`;
+      const groupName = group.name || `Group ${gIdx + 1}`;
+      (group.matches || []).forEach((match, mIdx) => {
+        [
+          { sideKey: 'A', ids: match.sideA || [], team: matchTeamA },
+          { sideKey: 'B', ids: match.sideB || [], team: matchTeamB }
+        ].forEach(({ sideKey, ids, team }) => {
+          const members = ids.map((id) => rosterById[id]).filter(Boolean);
+          if (members.length === 0) return;
+          cards.push({
+            key: `${groupId}-${match.id || mIdx}-${sideKey}`,
+            groupId,
+            groupName,
+            teeTime: group.teeTime || '',
+            team,
+            players: members,
+            playerIds: members.map((m) => m.playerId),
+            label: members.map((m) => m.name).join(' & '),
+            teamHcp: getScrambleTeamHandicap(members.map((m) => m.handicap))
+          });
+        });
+      });
+    });
+    return cards;
+  }, [activeEvent, activeRound, isCaptainsChoiceRound, matchTeamA, matchTeamB]);
+
+  const filteredPairCards = useMemo(() => {
+    if (!isCaptainsChoiceRound) return [];
+    if (scorecardFilter === 'matchGroup' && selectedMatchGroup) {
+      const byGroup = roundPairCards.filter((c) => c.groupId === selectedMatchGroup.groupId);
+      if (byGroup.length > 0) return byGroup;
+      return roundPairCards.filter((c) =>
+        c.playerIds.some((id) => selectedMatchGroup.ids?.includes(id))
+      );
+    }
+    if (scorecardFilter.startsWith('cc-group-')) {
+      const targetId = scorecardFilter.replace('cc-group-', '');
+      return roundPairCards.filter((c) => c.groupId === targetId);
+    }
+    if (scorecardFilter === 'mine' && playingAsPlayer) {
+      const mine = roundPairCards.filter((c) => c.playerIds.includes(playingAsPlayer.playerId));
+      return mine.length > 0 ? mine : roundPairCards;
+    }
+    if (scorecardFilter === 'myGroup' && playingAsPlayer) {
+      const myPair = roundPairCards.find((c) => c.playerIds.includes(playingAsPlayer.playerId));
+      if (myPair) return roundPairCards.filter((c) => c.groupId === myPair.groupId);
+    }
+    return roundPairCards;
+  }, [isCaptainsChoiceRound, roundPairCards, scorecardFilter, selectedMatchGroup, playingAsPlayer]);
+
+  const getPairHoleGross = (playerIds, holeNum) => {
+    const vals = (playerIds || [])
+      .map((pid) =>
+        getHoleScoreFromMap(effectiveScoresMap, activeEvent.id, activeRound.id, pid, holeNum)
+      )
+      .filter((v) => v !== null);
+    return vals.length > 0 ? Math.min(...vals) : null;
+  };
+
+  const getPairRoundStats = (pair) => {
+    const holes = activeCourse?.holes || DEFAULT_PAR72_HOLES;
+    const useNet = activeRound?.useNet !== false;
+    let grossTotal = 0;
+    let netTotal = 0;
+    let parThru = 0;
+    let thru = 0;
+    for (let i = 0; i < 18; i++) {
+      const h = holes[i];
+      const g = getPairHoleGross(pair.playerIds, h.number);
+      if (g !== null) {
+        const strokes = useNet ? getStrokesForHole(pair.teamHcp, h.si) : 0;
+        grossTotal += g;
+        netTotal += g - strokes;
+        parThru += h.par;
+        thru += 1;
+      }
+    }
+    return {
+      thru,
+      grossTotal,
+      grossToPar: thru > 0 ? grossTotal - parThru : null,
+      netTotal,
+      netToPar: thru > 0 ? netTotal - parThru : null
+    };
+  };
+
+  const handlePairScoreChange = async (pair, holeIdx, delta) => {
+    if (!user || !activeEvent || !activeRound || !pair?.playerIds?.length) return;
+    const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
+    const holeKey = `h${hole.number}`;
+    const currentVal = getPairHoleGross(pair.playerIds, hole.number);
+
+    const nextVal =
+      currentVal === null
+        ? delta < 0
+          ? Math.max(1, hole.par - 1)
+          : hole.par
+        : Math.max(1, Math.min(15, currentVal + delta));
+
+    setOptimisticScores((prev) => {
+      const next = { ...prev };
+      pair.playerIds.forEach((pid) => {
+        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+        next[docId] = { ...(next[docId] || {}), [holeKey]: nextVal };
+      });
+      return next;
+    });
+
+    try {
+      const batch = writeBatch(db);
+      pair.playerIds.forEach((pid) => {
+        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+        batch.set(
+          publicDoc('golf_scores', docId),
+          {
+            eventId: activeEvent.id,
+            roundId: activeRound.id,
+            playerId: pid,
+            [holeKey]: nextVal,
+            updatedAt: Date.now(),
+            updatedBy: playingAsPlayer?.name || 'Pair'
+          },
+          { merge: true }
+        );
+      });
+      await batch.commit();
+
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        pair.playerIds.forEach((pid) => {
+          const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          if (copy[docId]) delete copy[docId][holeKey];
+        });
+        return copy;
+      });
+
+      const term = getScoreTerm(nextVal, hole.par);
+      const actId = `act_${activeEvent.id}_${activeRound.id}_${pair.key}_h${hole.number}`;
+      const diff = nextVal - hole.par;
+      const msg =
+        diff <= -1
+          ? `${pair.label} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
+          : `${pair.label} scored ${nextVal} (${term}) on Hole ${hole.number}`;
+
+      await setDoc(publicDoc('golf_activity', actId), {
+        eventId: activeEvent.id,
+        roundId: activeRound.id,
+        playerId: pair.playerIds[0],
+        playerName: pair.label,
+        holeNumber: hole.number,
+        gross: nextVal,
+        par: hole.par,
+        term,
+        message: msg,
+        createdAt: Date.now()
+      });
+    } catch (err) {
+      console.error('Pair score update failed:', err);
+      showToast('Sync error — retrying...', 'error');
+    }
+  };
+
+  const handleClearPairHoleScore = async (pair, holeIdx) => {
+    if (!user || !activeEvent || !activeRound || !pair?.playerIds?.length) return;
+    const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
+    const holeKey = `h${hole.number}`;
+
+    setOptimisticScores((prev) => {
+      const next = { ...prev };
+      pair.playerIds.forEach((pid) => {
+        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+        next[docId] = { ...(next[docId] || {}), [holeKey]: null };
+      });
+      return next;
+    });
+
+    try {
+      const batch = writeBatch(db);
+      pair.playerIds.forEach((pid) => {
+        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+        batch.set(
+          publicDoc('golf_scores', docId),
+          {
+            eventId: activeEvent.id,
+            roundId: activeRound.id,
+            playerId: pid,
+            [holeKey]: null,
+            updatedAt: Date.now()
+          },
+          { merge: true }
+        );
+      });
+      await batch.commit();
+    } catch (err) {
+      console.error('Clear pair score error:', err);
+    }
+  };
+
+  const handleFillBlankPairPars = async (pairsToFill, holeIdx) => {
+    if (!user || !activeEvent || !activeRound) return;
+    const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
+    const holeKey = `h${hole.number}`;
+    const batch = writeBatch(db);
+    let count = 0;
+
+    pairsToFill.forEach((pair) => {
+      if (getPairHoleGross(pair.playerIds, hole.number) === null) {
+        pair.playerIds.forEach((pid) => {
+          const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          batch.set(
+            publicDoc('golf_scores', docId),
+            {
+              eventId: activeEvent.id,
+              roundId: activeRound.id,
+              playerId: pid,
+              [holeKey]: hole.par,
+              updatedAt: Date.now(),
+              updatedBy: playingAsPlayer?.name || 'Group'
+            },
+            { merge: true }
+          );
+        });
+        count++;
+      }
+    });
+
+    if (count > 0) {
+      try {
+        await batch.commit();
+        showToast(`Set ${count} blank pair${count > 1 ? 's' : ''} to Par (${hole.par})`);
+      } catch (err) {
+        console.error('Fill pair pars error:', err);
+      }
+    }
   };
 
   const filteredScorecardPlayers = useMemo(() => {
@@ -2871,85 +3123,154 @@ export default function App() {
         {activeTab === 'scorecard' && (
           <div className="space-y-4">
             {/* Group / Player Filter Chips */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {selectedMatchGroup && (
+            {isCaptainsChoiceRound ? (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {selectedMatchGroup && (
+                  <button
+                    onClick={() => setScorecardFilter('matchGroup')}
+                    className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                      scorecardFilter === 'matchGroup'
+                        ? `${theme.pillActive} border-transparent`
+                        : 'bg-white text-stone-700 border-stone-200'
+                    }`}
+                  >
+                    {selectedMatchGroup.name} (2 Pairs)
+                  </button>
+                )}
+                {playingAsPlayer && (
+                  <>
+                    <button
+                      onClick={() => setScorecardFilter('myGroup')}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                        scorecardFilter === 'myGroup'
+                          ? `${theme.pillActive} border-transparent`
+                          : 'bg-white text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      My Match (2 Pairs)
+                    </button>
+                    <button
+                      onClick={() => setScorecardFilter('mine')}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                        scorecardFilter === 'mine'
+                          ? `${theme.pillActive} border-transparent`
+                          : 'bg-white text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      My Pair Only
+                    </button>
+                  </>
+                )}
                 <button
-                  onClick={() => setScorecardFilter('matchGroup')}
+                  onClick={() => setScorecardFilter('all')}
                   className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                    scorecardFilter === 'matchGroup'
+                    scorecardFilter === 'all'
                       ? `${theme.pillActive} border-transparent`
                       : 'bg-white text-stone-700 border-stone-200'
                   }`}
                 >
-                  {selectedMatchGroup.name} ({selectedMatchGroup.ids.length})
+                  All Pairs ({roundPairCards.length})
                 </button>
-              )}
-              {playingAsPlayer && (
-                <>
+                {(activeRound.groups || []).map((g, idx) => {
+                  const gId = g.id || `group-${idx + 1}`;
+                  return (
+                    <button
+                      key={gId}
+                      onClick={() => setScorecardFilter(`cc-group-${gId}`)}
+                      className={`px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
+                        scorecardFilter === `cc-group-${gId}`
+                          ? `${theme.pillActive} border-transparent`
+                          : 'bg-white text-stone-600 border-stone-200'
+                      }`}
+                    >
+                      {g.name || `Group ${idx + 1}`}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {selectedMatchGroup && (
                   <button
-                    onClick={() => setScorecardFilter('myGroup')}
+                    onClick={() => setScorecardFilter('matchGroup')}
                     className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                      scorecardFilter === 'myGroup'
+                      scorecardFilter === 'matchGroup'
                         ? `${theme.pillActive} border-transparent`
                         : 'bg-white text-stone-700 border-stone-200'
                     }`}
                   >
-                    My Group (G{playingAsPlayer.group || 1})
+                    {selectedMatchGroup.name} ({selectedMatchGroup.ids.length})
                   </button>
-                  <button
-                    onClick={() => setScorecardFilter('mine')}
-                    className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                      scorecardFilter === 'mine'
-                        ? `${theme.pillActive} border-transparent`
-                        : 'bg-white text-stone-700 border-stone-200'
-                    }`}
-                  >
-                    My Score Only
-                  </button>
-                </>
-              )}
-              <button
-                onClick={() => setScorecardFilter('all')}
-                className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                  scorecardFilter === 'all'
-                    ? `${theme.pillActive} border-transparent`
-                    : 'bg-white text-stone-700 border-stone-200'
-                }`}
-              >
-                All ({activeEvent.roster.length})
-              </button>
-              {availableGroups.map((g) => (
+                )}
+                {playingAsPlayer && (
+                  <>
+                    <button
+                      onClick={() => setScorecardFilter('myGroup')}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                        scorecardFilter === 'myGroup'
+                          ? `${theme.pillActive} border-transparent`
+                          : 'bg-white text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      My Group (G{playingAsPlayer.group || 1})
+                    </button>
+                    <button
+                      onClick={() => setScorecardFilter('mine')}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                        scorecardFilter === 'mine'
+                          ? `${theme.pillActive} border-transparent`
+                          : 'bg-white text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      My Score Only
+                    </button>
+                  </>
+                )}
                 <button
-                  key={g}
-                  onClick={() => setScorecardFilter(`group-${g}`)}
-                  className={`px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
-                    scorecardFilter === `group-${g}`
+                  onClick={() => setScorecardFilter('all')}
+                  className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                    scorecardFilter === 'all'
                       ? `${theme.pillActive} border-transparent`
-                      : 'bg-white text-stone-600 border-stone-200'
+                      : 'bg-white text-stone-700 border-stone-200'
                   }`}
                 >
-                  Group {g}
+                  All ({activeEvent.roster.length})
                 </button>
-              ))}
-            </div>
+                {availableGroups.map((g) => (
+                  <button
+                    key={g}
+                    onClick={() => setScorecardFilter(`group-${g}`)}
+                    className={`px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
+                      scorecardFilter === `group-${g}`
+                        ? `${theme.pillActive} border-transparent`
+                        : 'bg-white text-stone-600 border-stone-200'
+                    }`}
+                  >
+                    Group {g}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* 18-Hole Quick-Jump Strip with Checkmarks */}
             <div className="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-xs">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {(activeCourse.holes || DEFAULT_PAR72_HOLES).map((h, idx) => {
                   const isCurrent = idx === activeHoleIdx;
-                  const complete =
-                    filteredScorecardPlayers.length > 0 &&
-                    filteredScorecardPlayers.every(
-                      (p) =>
-                        getHoleScoreFromMap(
-                          effectiveScoresMap,
-                          activeEvent.id,
-                          activeRound.id,
-                          p.playerId,
-                          h.number
-                        ) !== null
-                    );
+                  const complete = isCaptainsChoiceRound
+                    ? filteredPairCards.length > 0 &&
+                      filteredPairCards.every((pair) => getPairHoleGross(pair.playerIds, h.number) !== null)
+                    : filteredScorecardPlayers.length > 0 &&
+                      filteredScorecardPlayers.every(
+                        (p) =>
+                          getHoleScoreFromMap(
+                            effectiveScoresMap,
+                            activeEvent.id,
+                            activeRound.id,
+                            p.playerId,
+                            h.number
+                          ) !== null
+                      );
 
                   return (
                     <button
@@ -3013,116 +3334,235 @@ export default function App() {
             {/* Quick Convenience Bar */}
             <div className="flex items-center justify-between px-1">
               <button
-                onClick={() => handleFillBlankPars(filteredScorecardPlayers, activeHoleIdx)}
+                onClick={() =>
+                  isCaptainsChoiceRound
+                    ? handleFillBlankPairPars(filteredPairCards, activeHoleIdx)
+                    : handleFillBlankPars(filteredScorecardPlayers, activeHoleIdx)
+                }
                 className={`text-xs font-bold px-3 py-1.5 rounded-lg border border-stone-300 ${theme.secondaryBg} text-stone-800 hover:opacity-90`}
               >
                 Fill Blanks with Par ({activeHole.par})
               </button>
               <span className="text-[11px] text-stone-500 flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Auto-saves live
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                {isCaptainsChoiceRound ? 'Team Only · 2 Pair Cards' : 'Auto-saves live'}
               </span>
             </div>
 
-            {/* Thumb-Friendly Player Score Entry Cards */}
-            <div className="space-y-3">
-              {filteredScorecardPlayers.map((rp) => {
-                const gross = getHoleScoreFromMap(
-                  effectiveScoresMap,
-                  activeEvent.id,
-                  activeRound.id,
-                  rp.playerId,
-                  activeHole.number
-                );
-                const strokes = getStrokesOnHole(rp.handicap, activeHole.si);
-                const net = gross !== null ? gross - strokes : null;
-                const stab = net !== null ? getModifiedStablefordPoints(net, activeHole.par) : null;
-                const team = (activeEvent.teams || []).find((t) => t.id === rp.teamId);
-                const stats = calculatePlayerRoundStats(rp, activeEvent.id, activeRound, activeCourse, effectiveScoresMap);
-                const term = getScoreTerm(gross, activeHole.par);
-
-                return (
-                  <div
-                    key={rp.playerId}
-                    className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        {team && (
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: team.color }}
-                          />
-                        )}
-                        <span className="font-bold text-base text-stone-900 truncate">{rp.name}</span>
-                        <StrokeDots strokes={strokes} />
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-stone-500">
-                        <span>HCP {rp.handicap}</span>
-                        <span>•</span>
-                        <span>
-                          Net: <strong className="text-[#0B3D2E]">{net !== null ? net : '–'}</strong>
-                        </span>
-                        {stab !== null && (
-                          <>
-                            <span>•</span>
-                            <span className="font-semibold text-amber-800">
-                              {stab > 0 ? `+${stab}` : stab} pts
-                            </span>
-                          </>
-                        )}
-                        {term && (
-                          <span
-                            className={`font-bold px-1.5 py-0.2 rounded ${
-                              gross < activeHole.par
-                                ? 'bg-red-50 text-red-700'
-                                : gross === activeHole.par
-                                ? 'bg-emerald-50 text-emerald-800'
-                                : 'text-stone-600'
-                            }`}
-                          >
-                            {term}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-stone-400 mt-1">
-                        Thru {stats.thru}: Gross {stats.grossTotal || '–'} ({formatToPar(stats.grossToPar)}) • Net {stats.netTotal || '–'} ({formatToPar(stats.netToPar)})
-                      </div>
-                    </div>
-
-                    {/* Tactile +/- Controls */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        onClick={() => handleScoreChange(rp, activeHoleIdx, -1)}
-                        className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all"
-                        aria-label={`Decrease score for ${rp.name}`}
-                      >
-                        <Minus className="w-5 h-5 stroke-[2.5]" />
-                      </button>
-
-                      <button
-                        onClick={() =>
-                          gross !== null
-                            ? handleClearHoleScore(rp, activeHoleIdx)
-                            : handleScoreChange(rp, activeHoleIdx, 0)
-                        }
-                        title={gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
-                        className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50"
-                      >
-                        <ScoreBadge score={gross} par={activeHole.par} size="lg" />
-                      </button>
-
-                      <button
-                        onClick={() => handleScoreChange(rp, activeHoleIdx, 1)}
-                        className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all`}
-                        aria-label={`Increase score for ${rp.name}`}
-                      >
-                        <Plus className="w-5 h-5 stroke-[2.5]" />
-                      </button>
-                    </div>
+            {/* Score Entry Cards: 2 Combined Pair Cards (Captain's Choice) OR 4 Individual Cards */}
+            {isCaptainsChoiceRound ? (
+              filteredPairCards.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-6 text-center space-y-3">
+                  <Users className="w-8 h-8 text-stone-400 mx-auto" />
+                  <div>
+                    <div className="font-bold text-stone-900">Set up pairings for Captain&apos;s Choice</div>
+                    <p className="text-xs text-stone-500 mt-1">
+                      Captain&apos;s Choice uses 2 combined pair scorecards per group (Team Cup only). Build your groups on the Matches tab first.
+                    </p>
                   </div>
-                );
-              })}
-            </div>
+                  <button
+                    onClick={() => setActiveTab('matches')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white`}
+                  >
+                    Go to Matches &amp; Pairings
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredPairCards.map((pair) => {
+                    const gross = getPairHoleGross(pair.playerIds, activeHole.number);
+                    const useNet = activeRound?.useNet !== false;
+                    const strokes = useNet ? getStrokesForHole(pair.teamHcp, activeHole.si) : 0;
+                    const net = gross !== null ? gross - strokes : null;
+                    const stats = getPairRoundStats(pair);
+                    const term = getScoreTerm(gross, activeHole.par);
+
+                    return (
+                      <div
+                        key={pair.key}
+                        className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: pair.team.color }}
+                            />
+                            <span className="font-bold text-base text-stone-900 truncate">
+                              {pair.label}
+                            </span>
+                            <StrokeDots strokes={strokes} />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-stone-500">
+                            <span className="font-semibold" style={{ color: pair.team.color }}>
+                              {pair.team.name}
+                            </span>
+                            <span>•</span>
+                            <span>{pair.groupName}</span>
+                            {useNet && (
+                              <>
+                                <span>•</span>
+                                <span>Team HCP {pair.teamHcp}</span>
+                              </>
+                            )}
+                            <span>•</span>
+                            <span>
+                              Net: <strong className="text-[#0B3D2E]">{net !== null ? net : '–'}</strong>
+                            </span>
+                            {term && (
+                              <span
+                                className={`font-bold px-1.5 py-0.2 rounded ${
+                                  gross < activeHole.par
+                                    ? 'bg-red-50 text-red-700'
+                                    : gross === activeHole.par
+                                    ? 'bg-emerald-50 text-emerald-800'
+                                    : 'text-stone-600'
+                                }`}
+                              >
+                                {term}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-stone-400 mt-1">
+                            Thru {stats.thru}: Gross {stats.grossTotal || '–'} ({formatToPar(stats.grossToPar)}) • Net {stats.netTotal || '–'} ({formatToPar(stats.netToPar)})
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => handlePairScoreChange(pair, activeHoleIdx, -1)}
+                            className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all"
+                            aria-label={`Decrease score for ${pair.label}`}
+                          >
+                            <Minus className="w-5 h-5 stroke-[2.5]" />
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              gross !== null
+                                ? handleClearPairHoleScore(pair, activeHoleIdx)
+                                : handlePairScoreChange(pair, activeHoleIdx, 0)
+                            }
+                            title={gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
+                            className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50"
+                          >
+                            <ScoreBadge score={gross} par={activeHole.par} size="lg" />
+                          </button>
+
+                          <button
+                            onClick={() => handlePairScoreChange(pair, activeHoleIdx, 1)}
+                            className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all`}
+                            aria-label={`Increase score for ${pair.label}`}
+                          >
+                            <Plus className="w-5 h-5 stroke-[2.5]" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : (
+              <div className="space-y-3">
+                {filteredScorecardPlayers.map((rp) => {
+                  const gross = getHoleScoreFromMap(
+                    effectiveScoresMap,
+                    activeEvent.id,
+                    activeRound.id,
+                    rp.playerId,
+                    activeHole.number
+                  );
+                  const strokes = getStrokesOnHole(rp.handicap, activeHole.si);
+                  const net = gross !== null ? gross - strokes : null;
+                  const stab = net !== null ? getModifiedStablefordPoints(net, activeHole.par) : null;
+                  const team = (activeEvent.teams || []).find((t) => t.id === rp.teamId);
+                  const stats = calculatePlayerRoundStats(rp, activeEvent.id, activeRound, activeCourse, effectiveScoresMap);
+                  const term = getScoreTerm(gross, activeHole.par);
+
+                  return (
+                    <div
+                      key={rp.playerId}
+                      className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          {team && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: team.color }}
+                            />
+                          )}
+                          <span className="font-bold text-base text-stone-900 truncate">{rp.name}</span>
+                          <StrokeDots strokes={strokes} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-stone-500">
+                          <span>HCP {rp.handicap}</span>
+                          <span>•</span>
+                          <span>
+                            Net: <strong className="text-[#0B3D2E]">{net !== null ? net : '–'}</strong>
+                          </span>
+                          {stab !== null && (
+                            <>
+                              <span>•</span>
+                              <span className="font-semibold text-amber-800">
+                                {stab > 0 ? `+${stab}` : stab} pts
+                              </span>
+                            </>
+                          )}
+                          {term && (
+                            <span
+                              className={`font-bold px-1.5 py-0.2 rounded ${
+                                gross < activeHole.par
+                                  ? 'bg-red-50 text-red-700'
+                                  : gross === activeHole.par
+                                  ? 'bg-emerald-50 text-emerald-800'
+                                  : 'text-stone-600'
+                              }`}
+                            >
+                              {term}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-stone-400 mt-1">
+                          Thru {stats.thru}: Gross {stats.grossTotal || '–'} ({formatToPar(stats.grossToPar)}) • Net {stats.netTotal || '–'} ({formatToPar(stats.netToPar)})
+                        </div>
+                      </div>
+
+                      {/* Tactile +/- Controls */}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() => handleScoreChange(rp, activeHoleIdx, -1)}
+                          className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all"
+                          aria-label={`Decrease score for ${rp.name}`}
+                        >
+                          <Minus className="w-5 h-5 stroke-[2.5]" />
+                        </button>
+
+                        <button
+                          onClick={() =>
+                            gross !== null
+                              ? handleClearHoleScore(rp, activeHoleIdx)
+                              : handleScoreChange(rp, activeHoleIdx, 0)
+                          }
+                          title={gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
+                          className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50"
+                        >
+                          <ScoreBadge score={gross} par={activeHole.par} size="lg" />
+                        </button>
+
+                        <button
+                          onClick={() => handleScoreChange(rp, activeHoleIdx, 1)}
+                          className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all`}
+                          aria-label={`Increase score for ${rp.name}`}
+                        >
+                          <Plus className="w-5 h-5 stroke-[2.5]" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
