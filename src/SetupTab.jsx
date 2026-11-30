@@ -19,7 +19,7 @@ import {
   Users
 } from 'lucide-react';
 import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
-import { COMMISSIONER_PIN, TEAM_COLOR_PALETTE } from './seedData';
+import { TEAM_COLOR_PALETTE } from './seedData';
 
 export default function SetupTab({
   theme,
@@ -76,7 +76,7 @@ export default function SetupTab({
               Commissioner Mode: {commissionerUnlocked ? 'Unlocked' : 'Locked'}
             </span>
             <span className="text-stone-500 ml-1.5 hidden sm:inline">
-              (Protects handicaps, courses &amp; event settings • PIN: {COMMISSIONER_PIN})
+              (Protects handicaps, courses &amp; event settings)
             </span>
           </div>
         </div>
@@ -92,7 +92,7 @@ export default function SetupTab({
             onClick={() => setShowPinPrompt(true)}
             className={`text-xs font-bold px-3 py-1.5 rounded-lg ${theme.headerBg} text-white`}
           >
-            Unlock (PIN {COMMISSIONER_PIN})
+            Unlock
           </button>
         )}
       </div>
