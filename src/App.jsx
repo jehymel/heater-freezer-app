@@ -58,7 +58,31 @@ import {
   EventTypeBadge,
   SCORECARD_HELPERS
 } from './golfUtils';
+function resolveCourseForRound(course, teeId) {
+  if (!course) {
+    return { id: 'default', name: 'Standard Par 72', tees: 'Member Tees', holes: DEFAULT_PAR72_HOLES };
+  }
+  const teeBoxes = Array.isArray(course.teeBoxes) ? course.teeBoxes : [];
+  const selectedTee = teeBoxes.find((t) => t.id === teeId) || teeBoxes[0] || null;
+  if (!selectedTee) return course;
 
+  const baseHoles =
+    selectedTee.usesWomensCard && Array.isArray(course.womensHoles) && course.womensHoles.length === 18
+      ? course.womensHoles
+      : course.holes || DEFAULT_PAR72_HOLES;
+
+  const holeYardages = selectedTee.holeYardages || [];
+  const resolvedHoles = baseHoles.map((h, idx) => ({
+    ...h,
+    yardage: Number(holeYardages[idx]) > 0 ? Number(holeYardages[idx]) : h.yardage ?? null
+  }));
+
+  return {
+    ...course,
+    tees: selectedTee.label || selectedTee.name || course.tees,
+    holes: resolvedHoles
+  };
+}
 export default function App() {
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('connecting');
@@ -297,11 +321,10 @@ export default function App() {
   }, [courses]);
 
   const activeCourse = useMemo(() => {
-    if (!activeRound) return courses[0] || { id: 'default', name: 'Course', holes: DEFAULT_PAR72_HOLES };
-    return (
-      coursesById[activeRound.courseId] ||
-      courses[0] || { id: 'default', name: 'Standard Par 72', holes: DEFAULT_PAR72_HOLES }
-    );
+    const rawCourse = activeRound
+      ? coursesById[activeRound.courseId] || courses[0]
+      : courses[0];
+    return resolveCourseForRound(rawCourse, activeRound?.teeId);
   }, [activeRound, coursesById, courses]);
 
   const theme = useMemo(
@@ -580,11 +603,23 @@ export default function App() {
     e.preventDefault();
     if (!user || !newCourseName.trim()) return;
     const id = `crs_${Date.now()}`;
+    const teeName = newCourseTees.trim() || 'Member Tees';
     const newCourse = {
       id,
       name: newCourseName.trim(),
-      tees: newCourseTees.trim() || 'Member Tees',
+      tees: teeName,
       parTotal: 72,
+      teeBoxes: [
+        {
+          id: `tee_${Date.now()}`,
+          name: teeName,
+          yardage: '',
+          rating: '',
+          slope: '',
+          usesWomensCard: false,
+          holeYardages: Array(18).fill(null)
+        }
+      ],
       holes: DEFAULT_PAR72_HOLES.map((h) => ({ ...h }))
     };
     try {
@@ -596,21 +631,23 @@ export default function App() {
       console.error('Add course error:', err);
     }
   };
-const handleSaveScannedCourse = async ({ name, tees, holes }) => {
+const handleSaveScannedCourse = async ({ name, tees, teeBoxes = [], holes, womensHoles = [] }) => {
     if (!user || !name.trim()) return;
     const id = `crs_${Date.now()}`;
     const parTotal = holes.reduce((s, h) => s + (Number(h.par) || 4), 0);
     const newCourse = {
       id,
       name: name.trim(),
-      tees: tees.trim() || 'Member Tees',
+      tees: tees.trim() || teeBoxes[0]?.name || 'Member Tees',
       parTotal,
-      holes
+      teeBoxes,
+      holes,
+      womensHoles
     };
     try {
       await setDoc(publicDoc('golf_courses', id), newCourse);
       setEditingCourseId(id);
-      showToast(`Saved ${newCourse.name} (${newCourse.tees}) to Course Library`);
+      showToast(`Saved ${newCourse.name} (${teeBoxes.length || 1} tee box${teeBoxes.length === 1 ? '' : 'es'})`);
     } catch (err) {
       console.error('Save scanned course error:', err);
       showToast('Failed to save scanned course', 'error');
@@ -625,7 +662,7 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
     }
   };
 
-  const handleUpdateCourseHole = async (courseObj, holeIdx, field, val) => {
+  const handleUpdateCourseHole = async (courseObj, holeIdx, field, val, teeId = null) => {
     if (!user) return;
     const parsedVal =
       field === 'yardage'
@@ -633,6 +670,28 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
           ? null
           : Math.max(0, Math.round(Number(val) || 0))
         : Number(val);
+
+    if (field === 'yardage' && teeId && Array.isArray(courseObj.teeBoxes) && courseObj.teeBoxes.length > 0) {
+      const nextTeeBoxes = courseObj.teeBoxes.map((tb) => {
+        if (tb.id !== teeId) return tb;
+        const nextYds = Array.from({ length: 18 }, (_, i) =>
+          i === holeIdx ? parsedVal : tb.holeYardages?.[i] ?? null
+        );
+        const sumYds = nextYds.reduce((s, y) => s + (Number(y) || 0), 0);
+        return {
+          ...tb,
+          holeYardages: nextYds,
+          yardage: sumYds > 0 ? `${sumYds.toLocaleString()} yds` : tb.yardage || ''
+        };
+      });
+      try {
+        await updateDoc(publicDoc('golf_courses', courseObj.id), { teeBoxes: nextTeeBoxes });
+      } catch (err) {
+        console.error('Update tee yardage error:', err);
+      }
+      return;
+    }
+
     const nextHoles = courseObj.holes.map((h, idx) =>
       idx === holeIdx ? { ...h, [field]: parsedVal } : h
     );
@@ -909,7 +968,7 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
     if (!activeEvent) return {};
     const map = {};
     (activeEvent.rounds || []).forEach((r) => {
-      map[r.id] = coursesById[r.courseId]?.holes || DEFAULT_PAR72_HOLES;
+      map[r.id] = resolveCourseForRound(coursesById[r.courseId], r.teeId).holes || DEFAULT_PAR72_HOLES;
     });
     return map;
   }, [activeEvent, coursesById]);
