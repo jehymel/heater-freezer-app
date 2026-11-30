@@ -1,7 +1,7 @@
 // src/seedData.js
 // Constants, event themes, color palettes, default course holes, and initial seed data.
 
-export const COMMISSIONER_PIN = '1234';
+export const COMMISSIONER_PIN = '1976';
 
 export const EVENT_THEMES = {
   heater: {
