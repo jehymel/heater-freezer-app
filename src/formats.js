@@ -249,6 +249,8 @@ export function evaluateMatch(match, formatId, context) {
  }
  return {
    matchId: match?.id,
+   countsForIndividual: Boolean(match?.countsForIndividual),
+   pointsValue,
    format,
    sideA,
    sideB,
@@ -316,14 +318,15 @@ export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'be
    const aPair = teamAIds.slice(g * 2, g * 2 + 2);
    const bPair = teamBIds.slice(g * 2, g * 2 + 2);
    if (aPair.length === 0 && bPair.length === 0) continue;
+   const defaultInd = format.mode === 'singles_1v1';
    const matches =
      format.mode === 'singles_1v1'
        ? [
            ...(aPair[0] || bPair[0]
-             ? [{ id: `g${g + 1}-m1`, sideA: aPair[0] ? [aPair[0]] : [], sideB: bPair[0] ? [bPair[0]] : [], pointsValue: 1 }]
+             ? [{ id: `g${g + 1}-m1`, sideA: aPair[0] ? [aPair[0]] : [], sideB: bPair[0] ? [bPair[0]] : [], pointsValue: 1, countsForIndividual: defaultInd }]
              : []),
            ...(aPair[1] || bPair[1]
-             ? [{ id: `g${g + 1}-m2`, sideA: aPair[1] ? [aPair[1]] : [], sideB: bPair[1] ? [bPair[1]] : [], pointsValue: 1 }]
+             ? [{ id: `g${g + 1}-m2`, sideA: aPair[1] ? [aPair[1]] : [], sideB: bPair[1] ? [bPair[1]] : [], pointsValue: 1, countsForIndividual: defaultInd }]
              : []),
          ]
        : [
@@ -332,6 +335,7 @@ export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'be
              sideA: aPair,
              sideB: bPair,
              pointsValue: 1,
+             countsForIndividual: defaultInd,
            },
          ];
    groups.push({
@@ -342,4 +346,118 @@ export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'be
    });
  }
  return groups;
+}
+Hymel, Jon
+/**
+* Aggregates cumulative Team Championship points (ALL rounds) and
+* Individual Championship standings (ONLY matches with countsForIndividual === true).
+*/
+export function summarizeEventChampionships(rounds = [], context = {}) {
+ const {
+   players = [],
+   scoresByRoundId = {},
+   holesByRoundId = {},
+   fallbackHoles = [],
+ } = context;
+ const playersById = {};
+ const indStats = {};
+ players.forEach((p) => {
+   if (!p?.id) return;
+   playersById[p.id] = p;
+   indStats[p.id] = {
+     playerId: p.id,
+     name: p.name || 'Unknown',
+     teamId: p.teamId ?? p.team ?? '',
+     handicap: Number(p.handicap ?? p.hcp ?? 0),
+     points: 0,
+     wins: 0,
+     losses: 0,
+     halves: 0,
+     qualifyingMatches: 0,
+     holesPlayed: 0,
+     netTotal: 0,
+     netToPar: 0,
+   };
+ });
+ let teamATotalPoints = 0;
+ let teamBTotalPoints = 0;
+ let totalQualifyingMatches = 0;
+ const roundBreakdowns = [];
+ (rounds || []).forEach((round, rIdx) => {
+   const rId = round?.id ?? String(rIdx);
+   const scoresByPlayerId = scoresByRoundId[rId] || {};
+   const holes = holesByRoundId[rId] || fallbackHoles;
+   const useNet = round?.useNet !== false;
+   const rSummary = summarizeRound(round, {
+     playersById,
+     scoresByPlayerId,
+     holes,
+     useNet,
+   });
+   // ALL rounds contribute to the Team Championship
+   teamATotalPoints += rSummary.teamAPoints;
+   teamBTotalPoints += rSummary.teamBPoints;
+   roundBreakdowns.push({
+     roundId: rId,
+     roundName: round?.name || `Round ${rIdx + 1}`,
+     formatLabel: rSummary.format.shortLabel,
+     teamAPoints: rSummary.teamAPoints,
+     teamBPoints: rSummary.teamBPoints,
+     completedMatches: rSummary.completedMatches,
+     totalMatches: rSummary.totalMatches,
+   });
+   // Track per-player stroke totals once per non-scramble round if they played an individual match
+   const strokeCountedThisRound = new Set();
+   rSummary.groups.forEach((group) => {
+     group.evaluatedMatches.forEach((res) => {
+       if (!res.countsForIndividual) return;
+       totalQualifyingMatches += 1;
+       const recordSide = (sideIds, pts, lead) => {
+         sideIds.forEach((pid) => {
+           const stat = indStats[pid];
+           if (!stat) return;
+           if (res.holesPlayed > 0) {
+             stat.qualifyingMatches += 1;
+             stat.points += pts;
+             if (lead > 0) stat.wins += 1;
+             else if (lead < 0) stat.losses += 1;
+             else stat.halves += 1;
+           }
+           // Record individual net strokes for non-scramble qualifying rounds
+           if (!rSummary.format.isScramble && !strokeCountedThisRound.has(pid)) {
+             strokeCountedThisRound.add(pid);
+             const hcp = useNet ? getPlayerHandicap(playersById, pid) : 0;
+             for (let i = 0; i < 18; i++) {
+               const gross = getHoleGross(scoresByPlayerId[pid], i);
+               if (gross === null) continue;
+               const par = getHolePar(holes, i);
+               const si = getHoleStrokeIndex(holes, i);
+               const net = gross - getStrokesForHole(hcp, si);
+               stat.holesPlayed += 1;
+               stat.netTotal += net;
+               stat.netToPar += net - par;
+             }
+           }
+         });
+       };
+       recordSide(res.sideA, res.sideAPoints, res.sideALead);
+       recordSide(res.sideB, res.sideBPoints, -res.sideALead);
+     });
+   });
+ });
+ const individualStandings = Object.values(indStats).sort((a, b) => {
+   if (b.points !== a.points) return b.points - a.points;
+   if (a.holesPlayed > 0 && b.holesPlayed > 0 && a.netToPar !== b.netToPar) {
+     return a.netToPar - b.netToPar;
+   }
+   if (b.wins !== a.wins) return b.wins - a.wins;
+   return a.name.localeCompare(b.name);
+ });
+ return {
+   teamATotalPoints,
+   teamBTotalPoints,
+   roundBreakdowns,
+   totalQualifyingMatches,
+   individualStandings,
+ };
 }
