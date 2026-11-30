@@ -9,6 +9,8 @@ export const ROUND_FORMATS = [
     mode: 'team_2v2',
     scoring: 'match',
     isScramble: false,
+    allowIndividual: true,
+    defaultCountsForIndividual: true,
     defaultPoints: 1,
   },
   {
@@ -18,6 +20,8 @@ export const ROUND_FORMATS = [
     mode: 'team_2v2',
     scoring: 'stroke',
     isScramble: false,
+    allowIndividual: true,
+    defaultCountsForIndividual: false,
     defaultPoints: 1,
   },
   {
@@ -27,6 +31,8 @@ export const ROUND_FORMATS = [
     mode: 'team_2v2',
     scoring: 'stroke',
     isScramble: true,
+    allowIndividual: false,
+    defaultCountsForIndividual: false,
     defaultPoints: 1,
   },
   {
@@ -36,6 +42,8 @@ export const ROUND_FORMATS = [
     mode: 'singles_1v1',
     scoring: 'match',
     isScramble: false,
+    allowIndividual: true,
+    defaultCountsForIndividual: true,
     defaultPoints: 1,
   },
   {
@@ -45,6 +53,8 @@ export const ROUND_FORMATS = [
     mode: 'singles_1v1',
     scoring: 'stroke',
     isScramble: false,
+    allowIndividual: true,
+    defaultCountsForIndividual: true,
     defaultPoints: 1,
   },
 ];
@@ -279,7 +289,8 @@ export function evaluateMatch(match, formatId, context) {
 
   return {
     matchId: match?.id,
-    countsForIndividual: Boolean(match?.countsForIndividual),
+    countsForIndividual:
+      format.allowIndividual === false ? false : Boolean(match?.countsForIndividual),
     pointsValue,
     format,
     sideA,
@@ -347,7 +358,7 @@ export function summarizeRound(round, context) {
  */
 export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'best_ball_match') {
   const format = getFormatById(formatId);
-  const defaultInd = format.mode === 'singles_1v1';
+  const defaultInd = Boolean(format.defaultCountsForIndividual);
   const numGroups = Math.max(1, Math.ceil(Math.max(teamAIds.length, teamBIds.length) / 2));
   const groups = [];
 
