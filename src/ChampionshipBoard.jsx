@@ -1,7 +1,7 @@
 // src/ChampionshipBoard.jsx
-// Dual Team Cup (all rounds points) + Individual Champion (Low Net over qualifying rounds).
+// Dual Team Cup (Match Points & Field Low Net for 2 to 12 teams) + Individual Champion (Low Net).
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Crown, Trophy } from 'lucide-react';
 import { summarizeEventChampionships } from './formats';
 
@@ -18,8 +18,10 @@ function formatToPar(val) {
 
 export default function ChampionshipBoard({
   rounds = [],
+  teams = [],
   teamA = { id: 'teamA', name: 'Team A', color: '#065f46' },
   teamB = { id: 'teamB', name: 'Team B', color: '#1e3a8a' },
+  defaultTeamScoringMode = 'match_points',
   players = [],
   scoresByRoundId = {},
   holesByRoundId = {},
@@ -27,18 +29,48 @@ export default function ChampionshipBoard({
   onSelectPlayer,
   activeRoundName = '',
 }) {
+  const [teamMode, setTeamMode] = useState(defaultTeamScoringMode); // 'match_points' | 'field_net'
   const [indViewMode, setIndViewMode] = useState('net'); // 'net' | 'gross'
+
+  useEffect(() => {
+    setTeamMode(defaultTeamScoringMode || 'match_points');
+  }, [defaultTeamScoringMode]);
+
+  const effectiveTeams = useMemo(
+    () => (Array.isArray(teams) && teams.length > 0 ? teams : [teamA, teamB]),
+    [teams, teamA, teamB]
+  );
 
   const champ = useMemo(
     () =>
       summarizeEventChampionships(rounds, {
         players,
+        teams: effectiveTeams,
         scoresByRoundId,
         holesByRoundId,
         fallbackHoles,
       }),
-    [rounds, players, scoresByRoundId, holesByRoundId, fallbackHoles]
+    [rounds, players, effectiveTeams, scoresByRoundId, holesByRoundId, fallbackHoles]
   );
+
+  const rankedTeams = useMemo(() => {
+    const list =
+      teamMode === 'field_net' ? champ.teamStandingsByNet : champ.teamStandingsByPoints;
+
+    const scoreFor = (t) => {
+      if (teamMode === 'field_net') return t.holesPlayed === 0 ? null : t.netToPar;
+      return t.matchesPlayed === 0 && t.matchPoints === 0 ? null : t.matchPoints;
+    };
+
+    return list.map((t) => {
+      const val = scoreFor(t);
+      if (val === null) return { ...t, rankLabel: '–', rankNum: 999 };
+      const firstIdx = list.findIndex((x) => scoreFor(x) === val);
+      const countSame = list.filter((x) => scoreFor(x) === val).length;
+      const rankNum = firstIdx + 1;
+      return { ...t, rankLabel: countSame > 1 ? `T${rankNum}` : String(rankNum), rankNum };
+    });
+  }, [champ.teamStandingsByNet, champ.teamStandingsByPoints, teamMode]);
 
   const rankedIndividuals = useMemo(() => {
     const list = [...champ.individualStandings];
@@ -67,20 +99,33 @@ export default function ChampionshipBoard({
     });
   }, [champ.individualStandings, indViewMode]);
 
-  const teamLeadText =
-    champ.teamATotalPoints === champ.teamBTotalPoints
-      ? champ.teamATotalPoints === 0
-        ? 'Event Not Started'
-        : 'All Square'
-      : champ.teamATotalPoints > champ.teamBTotalPoints
-      ? `${teamA.name} leads by ${formatPts(champ.teamATotalPoints - champ.teamBTotalPoints)}`
-      : `${teamB.name} leads by ${formatPts(champ.teamBTotalPoints - champ.teamATotalPoints)}`;
+  const isTwoTeamPointsHero = effectiveTeams.length === 2 && teamMode === 'match_points';
+
+  const teamLeadText = useMemo(() => {
+    if (isTwoTeamPointsHero) {
+      const t0 = effectiveTeams[0];
+      const t1 = effectiveTeams[1];
+      const p0 = champ.teamStandingsByPoints.find((t) => t.teamId === t0.id)?.matchPoints ?? champ.teamATotalPoints;
+      const p1 = champ.teamStandingsByPoints.find((t) => t.teamId === t1.id)?.matchPoints ?? champ.teamBTotalPoints;
+      if (p0 === p1) return p0 === 0 ? 'Event Not Started' : 'All Square';
+      return p0 > p1
+        ? `${t0.name} leads by ${formatPts(p0 - p1)}`
+        : `${t1.name} leads by ${formatPts(p1 - p0)}`;
+    }
+
+    const top = rankedTeams[0];
+    if (!top || top.rankNum === 999) return 'Awaiting round scores';
+    const leaders = rankedTeams.filter((t) => t.rankNum === 1);
+    const valStr =
+      teamMode === 'field_net' ? `${formatToPar(top.netToPar)} Net` : `${formatPts(top.matchPoints)} pts`;
+    return leaders.length > 1
+      ? `Tied: ${leaders.map((t) => t.name).slice(0, 2).join(' & ')} (${valStr})`
+      : `Leader: ${top.name} (${valStr})`;
+  }, [isTwoTeamPointsHero, effectiveTeams, champ, rankedTeams, teamMode]);
 
   const topInd = rankedIndividuals[0];
   const hasIndLeader = Boolean(topInd && topInd.holesPlayed > 0);
-  const topLeaders = hasIndLeader
-    ? rankedIndividuals.filter((p) => p.rankNum === 1)
-    : [];
+  const topLeaders = hasIndLeader ? rankedIndividuals.filter((p) => p.rankNum === 1) : [];
 
   const leaderHeadline = !hasIndLeader
     ? champ.totalQualifyingMatches > 0
@@ -99,73 +144,164 @@ export default function ChampionshipBoard({
       ? `Low ${indViewMode === 'gross' ? 'Gross' : 'Net'} · ${champ.qualifyingRoundNames.join(', ')}`
       : 'Low Net · No Qualifying Rounds';
 
+  const teamById = useMemo(() => {
+    const map = {};
+    effectiveTeams.forEach((t) => {
+      map[t.id] = t;
+    });
+    return map;
+  }, [effectiveTeams]);
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-      {/* TEAM CUP CHAMPIONSHIP (ALL ROUNDS) */}
+      {/* TEAM CUP CHAMPIONSHIP */}
       <div className="rounded-2xl border border-emerald-900/15 bg-white shadow-sm overflow-hidden">
-        <div className="bg-emerald-950 text-stone-50 px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-amber-400" />
-            <div>
-              <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
-                Team Cup · All Rounds
+        <div className="bg-emerald-950 text-stone-50 px-4 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold truncate">
+                Team Cup · {teamMode === 'field_net' ? 'Field Low Net' : 'Match Points'}
               </div>
-              <div className="text-sm font-bold">{teamLeadText}</div>
+              <div className="text-sm font-bold truncate">{teamLeadText}</div>
             </div>
           </div>
-          <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-emerald-100">
-            {rounds.length} {rounds.length === 1 ? 'Round' : 'Rounds'}
-          </span>
-        </div>
 
-        <div className="grid grid-cols-2 divide-x divide-stone-200 bg-stone-50 border-b border-stone-200">
-          <div className="p-4 text-center">
-            <div className="text-xs font-bold uppercase tracking-wide text-stone-500 truncate">
-              {teamA.name}
-            </div>
-            <div
-              className="text-3xl font-black tabular-nums mt-1"
-              style={{ color: teamA.color || '#065f46' }}
+          <div className="flex rounded-lg bg-white/10 p-0.5 text-[11px] shrink-0">
+            <button
+              type="button"
+              onClick={() => setTeamMode('match_points')}
+              className={`px-2 py-1 rounded-md font-semibold transition ${
+                teamMode === 'match_points' ? 'bg-amber-400 text-emerald-950' : 'text-emerald-100'
+              }`}
             >
-              {formatPts(champ.teamATotalPoints)}
-            </div>
-          </div>
-          <div className="p-4 text-center">
-            <div className="text-xs font-bold uppercase tracking-wide text-stone-500 truncate">
-              {teamB.name}
-            </div>
-            <div
-              className="text-3xl font-black tabular-nums mt-1"
-              style={{ color: teamB.color || '#1e3a8a' }}
+              Pts
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeamMode('field_net')}
+              className={`px-2 py-1 rounded-md font-semibold transition ${
+                teamMode === 'field_net' ? 'bg-amber-400 text-emerald-950' : 'text-emerald-100'
+              }`}
             >
-              {formatPts(champ.teamBTotalPoints)}
-            </div>
+              Net
+            </button>
           </div>
         </div>
 
-        {/* Round-by-Round Points Breakdown */}
-        <div className="divide-y divide-stone-100">
-          {champ.roundBreakdowns.map((rb) => (
-            <div
-              key={rb.roundId}
-              className="px-4 py-2.5 flex items-center justify-between text-xs gap-2"
-            >
-              <div className="min-w-0">
-                <span className="font-semibold text-stone-800">{rb.roundName}</span>
-                <span className="text-stone-400 ml-1.5">· {rb.formatLabel}</span>
-              </div>
-              <div className="flex items-center gap-2 font-bold tabular-nums shrink-0">
-                <span style={{ color: teamA.color || '#065f46' }}>
-                  {formatPts(rb.teamAPoints)}
-                </span>
-                <span className="text-stone-300">-</span>
-                <span style={{ color: teamB.color || '#1e3a8a' }}>
-                  {formatPts(rb.teamBPoints)}
-                </span>
-              </div>
+        {isTwoTeamPointsHero ? (
+          <>
+            <div className="grid grid-cols-2 divide-x divide-stone-200 bg-stone-50 border-b border-stone-200">
+              {effectiveTeams.map((t, idx) => {
+                const stat = champ.teamStandingsByPoints.find((s) => s.teamId === t.id);
+                const pts = stat ? stat.matchPoints : idx === 0 ? champ.teamATotalPoints : champ.teamBTotalPoints;
+                return (
+                  <div key={t.id} className="p-4 text-center">
+                    <div className="text-xs font-bold uppercase tracking-wide text-stone-500 truncate">
+                      {t.name}
+                    </div>
+                    <div
+                      className="text-3xl font-black tabular-nums mt-1"
+                      style={{ color: t.color || '#065f46' }}
+                    >
+                      {formatPts(pts)}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
+
+            <div className="divide-y divide-stone-100">
+              {champ.roundBreakdowns.map((rb) => {
+                const p0 = rb.pointsByTeamId?.[effectiveTeams[0].id] ?? rb.teamAPoints;
+                const p1 = rb.pointsByTeamId?.[effectiveTeams[1].id] ?? rb.teamBPoints;
+                return (
+                  <div
+                    key={rb.roundId}
+                    className="px-4 py-2.5 flex items-center justify-between text-xs gap-2"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-stone-800">{rb.roundName}</span>
+                      <span className="text-stone-400 ml-1.5">· {rb.formatLabel}</span>
+                    </div>
+                    <div className="flex items-center gap-2 font-bold tabular-nums shrink-0">
+                      <span style={{ color: effectiveTeams[0].color || '#065f46' }}>
+                        {formatPts(p0)}
+                      </span>
+                      <span className="text-stone-300">-</span>
+                      <span style={{ color: effectiveTeams[1].color || '#1e3a8a' }}>
+                        {formatPts(p1)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <div className="divide-y divide-stone-100">
+            {rankedTeams.map((t) => (
+              <div
+                key={t.teamId}
+                className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${
+                  t.rankNum === 1 ? 'bg-emerald-50/60' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-6 text-center font-bold text-stone-400 tabular-nums">
+                    {t.rankLabel}
+                  </span>
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: t.color }}
+                  />
+                  <div className="min-w-0">
+                    <div className="font-bold text-stone-800 truncate">{t.name}</div>
+                    <div className="text-[11px] text-stone-400 truncate">
+                      {t.members.map((m) => m.name.split(' ')[0]).join(' & ') || 'No players'}
+                    </div>
+                  </div>
+                </div>
+
+                {teamMode === 'field_net' ? (
+                  <div className="flex items-center gap-3 tabular-nums shrink-0">
+                    <span className="text-[11px] text-stone-400">
+                      {t.holesPlayed > 0 ? `Thru ${t.holesPlayed}` : '–'}
+                    </span>
+                    <span className="text-stone-600 font-semibold w-8 text-right">
+                      {t.holesPlayed > 0 ? t.netTotal : '–'}
+                    </span>
+                    <span
+                      className={`font-extrabold px-2 py-0.5 rounded-md min-w-[42px] text-center ${
+                        t.holesPlayed === 0
+                          ? 'text-stone-400'
+                          : t.netToPar < 0
+                          ? 'bg-red-700 text-white'
+                          : t.netToPar === 0
+                          ? 'bg-emerald-900 text-white'
+                          : 'bg-stone-100 text-stone-800'
+                      }`}
+                    >
+                      {t.holesPlayed > 0 ? formatToPar(t.netToPar) : '–'}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 tabular-nums shrink-0">
+                    <span className="text-[11px] text-stone-400">
+                      {t.matchesPlayed} {t.matchesPlayed === 1 ? 'match' : 'matches'}
+                    </span>
+                    <span
+                      className="font-extrabold px-2.5 py-0.5 rounded-md text-white min-w-[48px] text-center"
+                      style={{ backgroundColor: t.color }}
+                    >
+                      {formatPts(t.matchPoints)} pts
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* INDIVIDUAL CHAMPIONSHIP (LOW NET OVER QUALIFYING ROUNDS) */}
@@ -214,12 +350,7 @@ export default function ChampionshipBoard({
           <>
             <div className="divide-y divide-stone-100">
               {rankedIndividuals.map((p) => {
-                const teamColor =
-                  p.teamId === teamA.id
-                    ? teamA.color || '#065f46'
-                    : p.teamId === teamB.id
-                    ? teamB.color || '#1e3a8a'
-                    : '#78716c';
+                const teamColor = teamById[p.teamId]?.color || '#78716c';
                 const toPar = indViewMode === 'gross' ? p.grossToPar : p.netToPar;
                 const total = indViewMode === 'gross' ? p.grossTotal : p.netTotal;
 
