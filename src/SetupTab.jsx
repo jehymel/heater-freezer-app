@@ -1,5 +1,5 @@
 // src/SetupTab.jsx
-// Commissioner lock bar + Events/Hall of Fame, Event Config, Master Club Roster, and Course Library (with AI Scorecard Scanner).
+// Commissioner lock bar + Events/Hall of Fame, Event Config, Master Club Roster, and Course Library (with AI Scorecard Scanner & hole yardages).
 
 import React, { useRef, useState } from 'react';
 import {
@@ -56,11 +56,18 @@ function compressImageToBase64(file, maxDim = 1600, quality = 0.82) {
 
 function formatTeeLabel(tee) {
   if (!tee) return 'Member Tees';
-  const parts = [tee.name];
   const extras = [];
   if (tee.yardage) extras.push(tee.yardage);
   if (tee.rating && tee.slope) extras.push(`${tee.rating}/${tee.slope}`);
-  return extras.length > 0 ? `${parts[0]} (${extras.join(' · ')})` : parts[0];
+  return extras.length > 0 ? `${tee.name} (${extras.join(' · ')})` : tee.name;
+}
+
+function buildHolesWithTeeYardages(baseHoles, tee) {
+  const yardages = tee?.holeYardages || [];
+  return (baseHoles || []).map((h, idx) => ({
+    ...h,
+    yardage: Number(yardages[idx]) > 0 ? Number(yardages[idx]) : null
+  }));
 }
 
 export default function SetupTab({
@@ -101,6 +108,7 @@ export default function SetupTab({
   handleSaveScannedCourse,
   editingCourseId,
   setEditingCourseId,
+  handleUpdateCourseMeta,
   handleUpdateCourseHole,
   handleDeleteCourse,
   EventTypeBadge
@@ -109,6 +117,7 @@ export default function SetupTab({
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState('');
   const [scannedDraft, setScannedDraft] = useState(null);
+  const [showYardagesByCourseId, setShowYardagesByCourseId] = useState({});
 
   const handleScorecardFile = async (e) => {
     const file = e.target.files?.[0];
@@ -129,20 +138,27 @@ export default function SetupTab({
         throw new Error(data?.error || 'Could not scan scorecard.');
       }
 
-      const firstTee = data.tees?.[0] || { name: 'Standard Tees', usesWomensCard: false };
-      const initialHoles =
+      const firstTee = data.tees?.[0] || {
+        name: 'Standard Tees',
+        usesWomensCard: false,
+        holeYardages: Array(18).fill(null)
+      };
+      const baseHoles =
         firstTee.usesWomensCard && data.womensHoles?.length === 18
           ? data.womensHoles
           : data.mensHoles;
+      const holesWithYds = buildHolesWithTeeYardages(baseHoles, firstTee);
+      const hasAnyYds = holesWithYds.some((h) => h.yardage > 0);
 
       setScannedDraft({
         courseName: data.courseName || '',
         tees: data.tees || [firstTee],
         selectedTeeIdx: 0,
         customTeesLabel: formatTeeLabel(firstTee),
+        includeYardages: hasAnyYds,
         mensHoles: data.mensHoles,
         womensHoles: data.womensHoles || [],
-        holes: initialHoles.map((h) => ({ ...h }))
+        holes: holesWithYds
       });
     } catch (err) {
       setScanError(err.message || 'Failed to read scorecard photo.');
@@ -154,22 +170,29 @@ export default function SetupTab({
   const handleSelectScannedTee = (idx) => {
     if (!scannedDraft) return;
     const tee = scannedDraft.tees[idx];
-    const nextHoles =
+    const baseHoles =
       tee?.usesWomensCard && scannedDraft.womensHoles?.length === 18
         ? scannedDraft.womensHoles
         : scannedDraft.mensHoles;
+    const nextHoles = buildHolesWithTeeYardages(baseHoles, tee);
     setScannedDraft((prev) => ({
       ...prev,
       selectedTeeIdx: idx,
       customTeesLabel: formatTeeLabel(tee),
-      holes: nextHoles.map((h) => ({ ...h }))
+      holes: nextHoles
     }));
   };
 
   const handleUpdateDraftHole = (holeIdx, field, val) => {
+    const parsedVal =
+      field === 'yardage'
+        ? val === ''
+          ? null
+          : Math.max(0, Math.round(Number(val) || 0))
+        : Number(val);
     setScannedDraft((prev) => ({
       ...prev,
-      holes: prev.holes.map((h, i) => (i === holeIdx ? { ...h, [field]: Number(val) } : h))
+      holes: prev.holes.map((h, i) => (i === holeIdx ? { ...h, [field]: parsedVal } : h))
     }));
   };
 
@@ -179,10 +202,15 @@ export default function SetupTab({
       return;
     }
     if (typeof handleSaveScannedCourse === 'function') {
+      const finalHoles = scannedDraft.holes.map((h) =>
+        scannedDraft.includeYardages
+          ? h
+          : { number: h.number, par: h.par, si: h.si, yardage: null }
+      );
       await handleSaveScannedCourse({
         name: scannedDraft.courseName,
         tees: scannedDraft.customTeesLabel,
-        holes: scannedDraft.holes
+        holes: finalHoles
       });
       setScannedDraft(null);
       setScanError('');
@@ -832,7 +860,7 @@ export default function SetupTab({
                   <Sparkles className="w-4 h-4 text-[#C8A24A]" /> Scan Scorecard Photo
                 </h2>
                 <p className="text-xs text-stone-500">
-                  Upload a photo or screenshot of any scorecard to auto-fill all 18 pars, handicaps, and tees.
+                  Upload a photo or screenshot of any scorecard to auto-fill all 18 pars, handicaps, tees, and hole yardages.
                 </p>
               </div>
               <input
@@ -939,52 +967,80 @@ export default function SetupTab({
                   </div>
                 </div>
 
+                {/* Optional Hole Yardages Toggle */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(scannedDraft.includeYardages)}
+                      onChange={(e) =>
+                        setScannedDraft((prev) => ({ ...prev, includeYardages: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-[#0B3D2E]"
+                    />
+                    Include hole yardages
+                  </label>
+                  <span className="text-[11px] font-bold text-stone-700">
+                    Par {scannedDraft.holes.reduce((s, h) => s + (Number(h.par) || 4), 0)}
+                    {scannedDraft.includeYardages &&
+                      scannedDraft.holes.some((h) => h.yardage > 0) &&
+                      ` · ${scannedDraft.holes
+                        .reduce((s, h) => s + (Number(h.yardage) || 0), 0)
+                        .toLocaleString()} yds`}
+                  </span>
+                </div>
+
                 {/* Editable 18-Hole Preview Grid */}
-                <div>
-                  <div className="flex items-center justify-between text-[11px] font-bold uppercase text-stone-500 mb-1.5">
-                    <span>18-Hole Par &amp; Stroke Index (Tap any box to adjust)</span>
-                    <span className="text-stone-800">
-                      Par {scannedDraft.holes.reduce((s, h) => s + (Number(h.par) || 4), 0)}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                    {scannedDraft.holes.map((h, idx) => (
-                      <div
-                        key={h.number}
-                        className="p-2 rounded-lg bg-white border border-stone-200 text-xs space-y-1"
-                      >
-                        <div className="font-extrabold text-center text-stone-800 border-b border-stone-100 pb-0.5">
-                          H{h.number}
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] text-stone-500">Par</span>
-                          <select
-                            value={h.par}
-                            onChange={(e) => handleUpdateDraftHole(idx, 'par', e.target.value)}
-                            className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
-                          >
-                            <option value={3}>3</option>
-                            <option value={4}>4</option>
-                            <option value={5}>5</option>
-                          </select>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] text-stone-500">SI</span>
-                          <select
-                            value={h.si}
-                            onChange={(e) => handleUpdateDraftHole(idx, 'si', e.target.value)}
-                            className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
-                          >
-                            {Array.from({ length: 18 }, (_, i) => i + 1).map((n) => (
-                              <option key={n} value={n}>
-                                {n}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {scannedDraft.holes.map((h, idx) => (
+                    <div
+                      key={h.number}
+                      className="p-2 rounded-lg bg-white border border-stone-200 text-xs space-y-1"
+                    >
+                      <div className="font-extrabold text-center text-stone-800 border-b border-stone-100 pb-0.5">
+                        H{h.number}
                       </div>
-                    ))}
-                  </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-stone-500">Par</span>
+                        <select
+                          value={h.par}
+                          onChange={(e) => handleUpdateDraftHole(idx, 'par', e.target.value)}
+                          className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
+                        >
+                          <option value={3}>3</option>
+                          <option value={4}>4</option>
+                          <option value={5}>5</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-stone-500">SI</span>
+                        <select
+                          value={h.si}
+                          onChange={(e) => handleUpdateDraftHole(idx, 'si', e.target.value)}
+                          className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
+                        >
+                          {Array.from({ length: 18 }, (_, i) => i + 1).map((n) => (
+                            <option key={n} value={n}>
+                              {n}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {scannedDraft.includeYardages && (
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] text-stone-500">Yds</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="–"
+                            value={h.yardage ?? ''}
+                            onChange={(e) => handleUpdateDraftHole(idx, 'yardage', e.target.value)}
+                            className="w-12 bg-stone-50 border border-stone-300 rounded px-1 py-0.5 text-right font-bold"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
 
                 <div className="flex items-center justify-end gap-2 pt-1">
@@ -1013,7 +1069,7 @@ export default function SetupTab({
                 Course Library ({courses.length} Courses)
               </h2>
               <p className="text-xs text-stone-500">
-                Save 18-hole pars and stroke indexes once and assign any course to any round.
+                Save 18-hole pars, stroke indexes, and optional hole yardages once and assign any course to any round.
               </p>
             </div>
 
@@ -1047,6 +1103,16 @@ export default function SetupTab({
             <div className="space-y-3">
               {courses.map((c) => {
                 const isExpanded = editingCourseId === c.id;
+                const courseHasYardages = (c.holes || []).some((h) => Number(h.yardage) > 0);
+                const totalHoleYardage = (c.holes || []).reduce(
+                  (s, h) => s + (Number(h.yardage) || 0),
+                  0
+                );
+                const showYardages =
+                  showYardagesByCourseId[c.id] !== undefined
+                    ? showYardagesByCourseId[c.id]
+                    : courseHasYardages;
+
                 return (
                   <div key={c.id} className="border border-stone-200 rounded-xl overflow-hidden">
                     <div className="p-3.5 bg-stone-50 flex items-center justify-between gap-2">
@@ -1054,6 +1120,7 @@ export default function SetupTab({
                         <div className="font-bold text-sm text-stone-900">{c.name}</div>
                         <div className="text-xs text-stone-500">
                           Par {c.parTotal} • {c.tees}
+                          {totalHoleYardage > 0 && ` • ${totalHoleYardage.toLocaleString()} yds`}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1061,7 +1128,7 @@ export default function SetupTab({
                           onClick={() => setEditingCourseId(isExpanded ? null : c.id)}
                           className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-100"
                         >
-                          {isExpanded ? 'Close Holes' : 'Edit Holes'}
+                          {isExpanded ? 'Close' : 'Edit Course'}
                         </button>
                         {courses.length > 1 && (
                           <button
@@ -1075,47 +1142,120 @@ export default function SetupTab({
                     </div>
 
                     {isExpanded && (
-                      <div className="p-3.5 bg-white border-t border-stone-200 grid grid-cols-3 sm:grid-cols-6 gap-2">
-                        {c.holes.map((h, idx) => (
-                          <div
-                            key={h.number}
-                            className="p-2 rounded-lg bg-stone-50 border border-stone-200 text-xs space-y-1"
-                          >
-                            <div className="font-extrabold text-center text-stone-800 border-b border-stone-200 pb-0.5">
-                              H{h.number}
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] text-stone-500">Par</span>
-                              <select
-                                value={h.par}
-                                onChange={(e) =>
-                                  handleUpdateCourseHole(c, idx, 'par', e.target.value)
-                                }
-                                className="bg-white border border-stone-300 rounded px-1 py-0.5 font-bold"
-                              >
-                                <option value={3}>3</option>
-                                <option value={4}>4</option>
-                                <option value={5}>5</option>
-                              </select>
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] text-stone-500">SI</span>
-                              <select
-                                value={h.si}
-                                onChange={(e) =>
-                                  handleUpdateCourseHole(c, idx, 'si', e.target.value)
-                                }
-                                className="bg-white border border-stone-300 rounded px-1 py-0.5 font-bold"
-                              >
-                                {Array.from({ length: 18 }, (_, i) => i + 1).map((n) => (
-                                  <option key={n} value={n}>
-                                    {n}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
+                      <div className="p-3.5 bg-white border-t border-stone-200 space-y-3">
+                        {/* Edit Course Name & Tees */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                              Course Name
+                            </label>
+                            <input
+                              type="text"
+                              value={c.name || ''}
+                              onChange={(e) =>
+                                handleUpdateCourseMeta &&
+                                handleUpdateCourseMeta(c.id, { name: e.target.value })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm font-semibold"
+                            />
                           </div>
-                        ))}
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                              Tees
+                            </label>
+                            <input
+                              type="text"
+                              value={c.tees || ''}
+                              onChange={(e) =>
+                                handleUpdateCourseMeta &&
+                                handleUpdateCourseMeta(c.id, { tees: e.target.value })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Optional Hole Yardages Toggle */}
+                        <div className="flex items-center justify-between pt-1">
+                          <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={showYardages}
+                              onChange={(e) =>
+                                setShowYardagesByCourseId((prev) => ({
+                                  ...prev,
+                                  [c.id]: e.target.checked
+                                }))
+                              }
+                              className="w-4 h-4 accent-[#0B3D2E]"
+                            />
+                            Include hole yardages
+                          </label>
+                          {showYardages && totalHoleYardage > 0 && (
+                            <span className="text-xs font-bold text-stone-600">
+                              Total: {totalHoleYardage.toLocaleString()} yds
+                            </span>
+                          )}
+                        </div>
+
+                        {/* 18-Hole Grid */}
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                          {c.holes.map((h, idx) => (
+                            <div
+                              key={h.number}
+                              className="p-2 rounded-lg bg-stone-50 border border-stone-200 text-xs space-y-1"
+                            >
+                              <div className="font-extrabold text-center text-stone-800 border-b border-stone-200 pb-0.5">
+                                H{h.number}
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] text-stone-500">Par</span>
+                                <select
+                                  value={h.par}
+                                  onChange={(e) =>
+                                    handleUpdateCourseHole(c, idx, 'par', e.target.value)
+                                  }
+                                  className="bg-white border border-stone-300 rounded px-1 py-0.5 font-bold"
+                                >
+                                  <option value={3}>3</option>
+                                  <option value={4}>4</option>
+                                  <option value={5}>5</option>
+                                </select>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] text-stone-500">SI</span>
+                                <select
+                                  value={h.si}
+                                  onChange={(e) =>
+                                    handleUpdateCourseHole(c, idx, 'si', e.target.value)
+                                  }
+                                  className="bg-white border border-stone-300 rounded px-1 py-0.5 font-bold"
+                                >
+                                  {Array.from({ length: 18 }, (_, i) => i + 1).map((n) => (
+                                    <option key={n} value={n}>
+                                      {n}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              {showYardages && (
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] text-stone-500">Yds</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="–"
+                                    value={h.yardage ?? ''}
+                                    onChange={(e) =>
+                                      handleUpdateCourseHole(c, idx, 'yardage', e.target.value)
+                                    }
+                                    className="w-12 bg-white border border-stone-300 rounded px-1 py-0.5 text-right font-bold"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
