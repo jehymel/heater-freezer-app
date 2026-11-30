@@ -1,5 +1,5 @@
 // src/SetupTab.jsx
-// Commissioner lock bar + Events/Hall of Fame, Event Config, Master Club Roster, and Course Library (with AI Scorecard Scanner & hole yardages).
+// Commissioner lock bar + Events/Hall of Fame, Event Config (per-round Tee selector), Master Club Roster, and Course Library (multi-tee AI Scorecard Scanner).
 
 import React, { useRef, useState } from 'react';
 import {
@@ -62,14 +62,6 @@ function formatTeeLabel(tee) {
   return extras.length > 0 ? `${tee.name} (${extras.join(' · ')})` : tee.name;
 }
 
-function buildHolesWithTeeYardages(baseHoles, tee) {
-  const yardages = tee?.holeYardages || [];
-  return (baseHoles || []).map((h, idx) => ({
-    ...h,
-    yardage: Number(yardages[idx]) > 0 ? Number(yardages[idx]) : null
-  }));
-}
-
 export default function SetupTab({
   theme,
   commissionerUnlocked,
@@ -118,6 +110,7 @@ export default function SetupTab({
   const [scanError, setScanError] = useState('');
   const [scannedDraft, setScannedDraft] = useState(null);
   const [showYardagesByCourseId, setShowYardagesByCourseId] = useState({});
+  const [selectedTeeByCourseId, setSelectedTeeByCourseId] = useState({});
 
   const handleScorecardFile = async (e) => {
     const file = e.target.files?.[0];
@@ -138,27 +131,25 @@ export default function SetupTab({
         throw new Error(data?.error || 'Could not scan scorecard.');
       }
 
-      const firstTee = data.tees?.[0] || {
-        name: 'Standard Tees',
-        usesWomensCard: false,
-        holeYardages: Array(18).fill(null)
-      };
-      const baseHoles =
-        firstTee.usesWomensCard && data.womensHoles?.length === 18
-          ? data.womensHoles
-          : data.mensHoles;
-      const holesWithYds = buildHolesWithTeeYardages(baseHoles, firstTee);
-      const hasAnyYds = holesWithYds.some((h) => h.yardage > 0);
+      const rawTees =
+        Array.isArray(data.tees) && data.tees.length > 0
+          ? data.tees
+          : [{ name: 'Standard Tees', yardage: '', rating: '', slope: '', usesWomensCard: false, holeYardages: Array(18).fill(null) }];
+
+      const teesWithIds = rawTees.map((t, idx) => ({
+        ...t,
+        id: `tee_${Date.now()}_${idx + 1}`,
+        holeYardages: Array.from({ length: 18 }, (_, i) =>
+          Number(t.holeYardages?.[i]) > 0 ? Number(t.holeYardages[i]) : null
+        )
+      }));
 
       setScannedDraft({
         courseName: data.courseName || '',
-        tees: data.tees || [firstTee],
+        tees: teesWithIds,
         selectedTeeIdx: 0,
-        customTeesLabel: formatTeeLabel(firstTee),
-        includeYardages: hasAnyYds,
-        mensHoles: data.mensHoles,
-        womensHoles: data.womensHoles || [],
-        holes: holesWithYds
+        mensHoles: (data.mensHoles || []).map((h) => ({ ...h })),
+        womensHoles: (data.womensHoles || []).map((h) => ({ ...h }))
       });
     } catch (err) {
       setScanError(err.message || 'Failed to read scorecard photo.');
@@ -167,33 +158,34 @@ export default function SetupTab({
     }
   };
 
-  const handleSelectScannedTee = (idx) => {
-    if (!scannedDraft) return;
-    const tee = scannedDraft.tees[idx];
-    const baseHoles =
-      tee?.usesWomensCard && scannedDraft.womensHoles?.length === 18
-        ? scannedDraft.womensHoles
-        : scannedDraft.mensHoles;
-    const nextHoles = buildHolesWithTeeYardages(baseHoles, tee);
-    setScannedDraft((prev) => ({
-      ...prev,
-      selectedTeeIdx: idx,
-      customTeesLabel: formatTeeLabel(tee),
-      holes: nextHoles
-    }));
-  };
-
   const handleUpdateDraftHole = (holeIdx, field, val) => {
-    const parsedVal =
-      field === 'yardage'
-        ? val === ''
-          ? null
-          : Math.max(0, Math.round(Number(val) || 0))
-        : Number(val);
-    setScannedDraft((prev) => ({
-      ...prev,
-      holes: prev.holes.map((h, i) => (i === holeIdx ? { ...h, [field]: parsedVal } : h))
-    }));
+    setScannedDraft((prev) => {
+      if (!prev) return prev;
+      const activeTee = prev.tees[prev.selectedTeeIdx];
+      if (field === 'yardage') {
+        const parsedYds = val === '' ? null : Math.max(0, Math.round(Number(val) || 0));
+        const nextTees = prev.tees.map((t, idx) => {
+          if (idx !== prev.selectedTeeIdx) return t;
+          const nextYds = Array.from({ length: 18 }, (_, i) =>
+            i === holeIdx ? parsedYds : t.holeYardages?.[i] ?? null
+          );
+          const sum = nextYds.reduce((s, y) => s + (Number(y) || 0), 0);
+          return {
+            ...t,
+            holeYardages: nextYds,
+            yardage: sum > 0 ? `${sum.toLocaleString()} yds` : t.yardage
+          };
+        });
+        return { ...prev, tees: nextTees };
+      }
+
+      const useWomens = activeTee?.usesWomensCard && prev.womensHoles.length === 18;
+      const key = useWomens ? 'womensHoles' : 'mensHoles';
+      return {
+        ...prev,
+        [key]: prev[key].map((h, i) => (i === holeIdx ? { ...h, [field]: Number(val) } : h))
+      };
+    });
   };
 
   const handleConfirmScannedCourse = async () => {
@@ -202,18 +194,81 @@ export default function SetupTab({
       return;
     }
     if (typeof handleSaveScannedCourse === 'function') {
-      const finalHoles = scannedDraft.holes.map((h) =>
-        scannedDraft.includeYardages
-          ? h
-          : { number: h.number, par: h.par, si: h.si, yardage: null }
-      );
+      const teeBoxes = scannedDraft.tees.map((t) => ({
+        ...t,
+        label: formatTeeLabel(t)
+      }));
+      const firstTeeYds = teeBoxes[0]?.holeYardages || [];
+      const defaultHoles = scannedDraft.mensHoles.map((h, idx) => ({
+        ...h,
+        yardage: firstTeeYds[idx] ?? null
+      }));
+
       await handleSaveScannedCourse({
         name: scannedDraft.courseName,
-        tees: scannedDraft.customTeesLabel,
-        holes: finalHoles
+        tees: teeBoxes[0]?.label || 'Member Tees',
+        teeBoxes,
+        holes: defaultHoles,
+        womensHoles: scannedDraft.womensHoles
       });
       setScannedDraft(null);
       setScanError('');
+    }
+  };
+
+  const handleAddTeeBoxToCourse = (course) => {
+    if (!handleUpdateCourseMeta) return;
+    const existing = Array.isArray(course.teeBoxes) ? course.teeBoxes : [];
+    const newTee = {
+      id: `tee_${Date.now()}`,
+      name: `Tee ${existing.length + 1}`,
+      yardage: '',
+      rating: '',
+      slope: '',
+      usesWomensCard: false,
+      holeYardages: Array(18).fill(null)
+    };
+    const nextTeeBoxes =
+      existing.length > 0
+        ? [...existing, newTee]
+        : [
+            {
+              id: `tee_${Date.now()}_0`,
+              name: course.tees || 'Default Tees',
+              yardage: '',
+              rating: '',
+              slope: '',
+              usesWomensCard: false,
+              holeYardages: (course.holes || []).map((h) => h.yardage ?? null)
+            },
+            newTee
+          ];
+    handleUpdateCourseMeta(course.id, { teeBoxes: nextTeeBoxes });
+    setSelectedTeeByCourseId((prev) => ({ ...prev, [course.id]: newTee.id }));
+    setShowYardagesByCourseId((prev) => ({ ...prev, [course.id]: true }));
+  };
+
+  const handleRenameTeeBox = (course, teeId, nextName) => {
+    if (!handleUpdateCourseMeta) return;
+    const nextTeeBoxes = (course.teeBoxes || []).map((tb) =>
+      tb.id === teeId ? { ...tb, name: nextName, label: nextName } : tb
+    );
+    const updates = { teeBoxes: nextTeeBoxes };
+    if (nextTeeBoxes[0]?.id === teeId) {
+      updates.tees = nextName;
+    }
+    handleUpdateCourseMeta(course.id, updates);
+  };
+
+  const handleDeleteTeeBox = (course, teeId) => {
+    if (!handleUpdateCourseMeta) return;
+    const nextTeeBoxes = (course.teeBoxes || []).filter((tb) => tb.id !== teeId);
+    handleUpdateCourseMeta(course.id, {
+      teeBoxes: nextTeeBoxes,
+      tees: nextTeeBoxes[0]?.label || nextTeeBoxes[0]?.name || course.tees
+    });
+    if (selectedTeeByCourseId[course.id] === teeId) {
+      setSelectedTeeByCourseId((prev) => ({ ...prev, [course.id]: nextTeeBoxes[0]?.id || null }));
     }
   };
 
@@ -521,73 +576,102 @@ export default function SetupTab({
               )}
             </div>
             <div className="space-y-2.5">
-              {activeEvent.rounds.map((r) => (
-                <div
-                  key={r.id}
-                  className="p-3 rounded-xl bg-stone-50 border border-stone-200 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
-                >
-                  <input
-                    type="text"
-                    value={r.name}
-                    onChange={(e) =>
-                      updateActiveRoundFields(r.id, (rd) => ({ ...rd, name: e.target.value }))
-                    }
-                    className="sm:col-span-3 px-2.5 py-1.5 text-xs font-bold bg-white border border-stone-300 rounded-lg"
-                  />
-                  <select
-                    value={r.courseId}
-                    onChange={(e) =>
-                      updateActiveRoundFields(r.id, (rd) => ({ ...rd, courseId: e.target.value }))
-                    }
-                    className="sm:col-span-4 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg"
+              {activeEvent.rounds.map((r) => {
+                const roundCourse = courses.find((c) => c.id === r.courseId) || courses[0];
+                const courseTees = Array.isArray(roundCourse?.teeBoxes) ? roundCourse.teeBoxes : [];
+                return (
+                  <div
+                    key={r.id}
+                    className="p-3 rounded-xl bg-stone-50 border border-stone-200 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
                   >
-                    {courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} (Par {c.parTotal})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={r.format}
-                    onChange={(e) =>
-                      updateActiveRoundFields(r.id, (rd) => ({ ...rd, format: e.target.value }))
-                    }
-                    className="sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg"
-                  >
-                    {MATCH_FORMATS.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.shortLabel}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="sm:col-span-2 flex items-center justify-end gap-1">
-                    <select
-                      value={r.status}
+                    <input
+                      type="text"
+                      value={r.name}
                       onChange={(e) =>
-                        updateActiveRoundFields(r.id, (rd) => ({ ...rd, status: e.target.value }))
+                        updateActiveRoundFields(r.id, (rd) => ({ ...rd, name: e.target.value }))
                       }
-                      className="px-1.5 py-1 text-[11px] bg-white border border-stone-300 rounded"
+                      className="sm:col-span-2 px-2.5 py-1.5 text-xs font-bold bg-white border border-stone-300 rounded-lg"
+                    />
+                    <select
+                      value={r.courseId}
+                      onChange={(e) => {
+                        const nextCourse = courses.find((c) => c.id === e.target.value);
+                        const defaultTeeId = nextCourse?.teeBoxes?.[0]?.id || '';
+                        updateActiveRoundFields(r.id, (rd) => ({
+                          ...rd,
+                          courseId: e.target.value,
+                          teeId: defaultTeeId
+                        }));
+                      }}
+                      className="sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg"
                     >
-                      <option value="upcoming">Sched</option>
-                      <option value="live">Live</option>
-                      <option value="completed">Done</option>
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} (Par {c.parTotal})
+                        </option>
+                      ))}
                     </select>
-                    {activeEvent.rounds.length > 1 && (
-                      <button
-                        onClick={() =>
-                          updateActiveEventDoc({
-                            rounds: activeEvent.rounds.filter((rd) => rd.id !== r.id)
-                          })
+                    <select
+                      value={r.teeId || courseTees[0]?.id || ''}
+                      onChange={(e) =>
+                        updateActiveRoundFields(r.id, (rd) => ({ ...rd, teeId: e.target.value }))
+                      }
+                      disabled={courseTees.length === 0}
+                      title="Select Tees for this round"
+                      className="sm:col-span-2 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg disabled:opacity-60"
+                    >
+                      {courseTees.length > 0 ? (
+                        courseTees.map((tb) => (
+                          <option key={tb.id} value={tb.id}>
+                            {tb.name}{tb.yardage ? ` (${tb.yardage})` : ''}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">{roundCourse?.tees || 'Default Tees'}</option>
+                      )}
+                    </select>
+                    <select
+                      value={r.format}
+                      onChange={(e) =>
+                        updateActiveRoundFields(r.id, (rd) => ({ ...rd, format: e.target.value }))
+                      }
+                      className="sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg"
+                    >
+                      {MATCH_FORMATS.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.shortLabel}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="sm:col-span-2 flex items-center justify-end gap-1">
+                      <select
+                        value={r.status}
+                        onChange={(e) =>
+                          updateActiveRoundFields(r.id, (rd) => ({ ...rd, status: e.target.value }))
                         }
-                        className="p-1 text-stone-400 hover:text-red-700"
-                        title="Delete Round"
+                        className="px-1.5 py-1 text-[11px] bg-white border border-stone-300 rounded"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                        <option value="upcoming">Sched</option>
+                        <option value="live">Live</option>
+                        <option value="completed">Done</option>
+                      </select>
+                      {activeEvent.rounds.length > 1 && (
+                        <button
+                          onClick={() =>
+                            updateActiveEventDoc({
+                              rounds: activeEvent.rounds.filter((rd) => rd.id !== r.id)
+                            })
+                          }
+                          className="p-1 text-stone-400 hover:text-red-700"
+                          title="Delete Round"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -860,7 +944,7 @@ export default function SetupTab({
                   <Sparkles className="w-4 h-4 text-[#C8A24A]" /> Scan Scorecard Photo
                 </h2>
                 <p className="text-xs text-stone-500">
-                  Upload a photo or screenshot of any scorecard to auto-fill all 18 pars, handicaps, tees, and hole yardages.
+                  Imports all tee boxes, 18-hole yardages, pars, and handicaps at once. Pick which tees to play on each round.
                 </p>
               </div>
               <input
@@ -894,24 +978,32 @@ export default function SetupTab({
               </div>
             )}
 
-            {/* Scanned Scorecard Review & Tee Picker */}
-            {scannedDraft && (
-              <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
-                    Review Scanned Scorecard
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setScannedDraft(null)}
-                    className="p-1 rounded-lg text-stone-500 hover:bg-white"
-                    title="Discard scan"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+            {/* Scanned Scorecard Review (All Tees Imported) */}
+            {scannedDraft && (() => {
+              const activeTee = scannedDraft.tees[scannedDraft.selectedTeeIdx] || scannedDraft.tees[0];
+              const activeHoles =
+                activeTee?.usesWomensCard && scannedDraft.womensHoles.length === 18
+                  ? scannedDraft.womensHoles
+                  : scannedDraft.mensHoles;
+              const activeYardages = activeTee?.holeYardages || [];
+              const totalYds = activeYardages.reduce((s, y) => s + (Number(y) || 0), 0);
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              return (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                      Review Scanned Scorecard (All {scannedDraft.tees.length} Tees Will Be Saved)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setScannedDraft(null)}
+                      className="p-1 rounded-lg text-stone-500 hover:bg-white"
+                      title="Discard scan"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
                       Course Name
@@ -926,141 +1018,112 @@ export default function SetupTab({
                       className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm font-semibold"
                     />
                   </div>
+
+                  {/* Preview / Edit Any Detected Tee Box */}
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
-                      Selected Tees Label
+                    <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1.5">
+                      Preview / Edit Tee Yardages ({scannedDraft.tees.length} Detected)
                     </label>
-                    <input
-                      type="text"
-                      value={scannedDraft.customTeesLabel}
-                      onChange={(e) =>
-                        setScannedDraft((prev) => ({ ...prev, customTeesLabel: e.target.value }))
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm"
-                    />
+                    <div className="flex flex-wrap gap-2">
+                      {scannedDraft.tees.map((tee, idx) => {
+                        const active = idx === scannedDraft.selectedTeeIdx;
+                        return (
+                          <button
+                            key={tee.id}
+                            type="button"
+                            onClick={() =>
+                              setScannedDraft((prev) => ({ ...prev, selectedTeeIdx: idx }))
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                              active
+                                ? `${theme.headerBg} text-white border-transparent shadow-xs`
+                                : 'bg-white text-stone-700 border-stone-300 hover:border-emerald-700'
+                            }`}
+                          >
+                            {formatTeeLabel(tee)}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
 
-                {/* Detected Tee Boxes */}
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1.5">
-                    Select Tees ({scannedDraft.tees.length} Detected)
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {scannedDraft.tees.map((tee, idx) => {
-                      const active = idx === scannedDraft.selectedTeeIdx;
-                      return (
-                        <button
-                          key={`${tee.name}-${idx}`}
-                          type="button"
-                          onClick={() => handleSelectScannedTee(idx)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
-                            active
-                              ? `${theme.headerBg} text-white border-transparent shadow-xs`
-                              : 'bg-white text-stone-700 border-stone-300 hover:border-emerald-700'
-                          }`}
-                        >
-                          {formatTeeLabel(tee)}
-                        </button>
-                      );
-                    })}
+                  <div className="flex items-center justify-between text-[11px] font-bold text-stone-700 pt-1">
+                    <span>Showing: {activeTee?.name}</span>
+                    <span>
+                      Par {activeHoles.reduce((s, h) => s + (Number(h.par) || 4), 0)}
+                      {totalYds > 0 && ` · ${totalYds.toLocaleString()} yds`}
+                    </span>
                   </div>
-                </div>
 
-                {/* Optional Hole Yardages Toggle */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(scannedDraft.includeYardages)}
-                      onChange={(e) =>
-                        setScannedDraft((prev) => ({ ...prev, includeYardages: e.target.checked }))
-                      }
-                      className="w-4 h-4 accent-[#0B3D2E]"
-                    />
-                    Include hole yardages
-                  </label>
-                  <span className="text-[11px] font-bold text-stone-700">
-                    Par {scannedDraft.holes.reduce((s, h) => s + (Number(h.par) || 4), 0)}
-                    {scannedDraft.includeYardages &&
-                      scannedDraft.holes.some((h) => h.yardage > 0) &&
-                      ` · ${scannedDraft.holes
-                        .reduce((s, h) => s + (Number(h.yardage) || 0), 0)
-                        .toLocaleString()} yds`}
-                  </span>
-                </div>
-
-                {/* Editable 18-Hole Preview Grid */}
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {scannedDraft.holes.map((h, idx) => (
-                    <div
-                      key={h.number}
-                      className="p-2 rounded-lg bg-white border border-stone-200 text-xs space-y-1"
-                    >
-                      <div className="font-extrabold text-center text-stone-800 border-b border-stone-100 pb-0.5">
-                        H{h.number}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-stone-500">Par</span>
-                        <select
-                          value={h.par}
-                          onChange={(e) => handleUpdateDraftHole(idx, 'par', e.target.value)}
-                          className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
-                        >
-                          <option value={3}>3</option>
-                          <option value={4}>4</option>
-                          <option value={5}>5</option>
-                        </select>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-stone-500">SI</span>
-                        <select
-                          value={h.si}
-                          onChange={(e) => handleUpdateDraftHole(idx, 'si', e.target.value)}
-                          className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
-                        >
-                          {Array.from({ length: 18 }, (_, i) => i + 1).map((n) => (
-                            <option key={n} value={n}>
-                              {n}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      {scannedDraft.includeYardages && (
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {activeHoles.map((h, idx) => (
+                      <div
+                        key={h.number}
+                        className="p-2 rounded-lg bg-white border border-stone-200 text-xs space-y-1"
+                      >
+                        <div className="font-extrabold text-center text-stone-800 border-b border-stone-100 pb-0.5">
+                          H{h.number}
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-stone-500">Par</span>
+                          <select
+                            value={h.par}
+                            onChange={(e) => handleUpdateDraftHole(idx, 'par', e.target.value)}
+                            className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
+                          >
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-stone-500">SI</span>
+                          <select
+                            value={h.si}
+                            onChange={(e) => handleUpdateDraftHole(idx, 'si', e.target.value)}
+                            className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
+                          >
+                            {Array.from({ length: 18 }, (_, i) => i + 1).map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-[10px] text-stone-500">Yds</span>
                           <input
                             type="number"
                             min="0"
                             placeholder="–"
-                            value={h.yardage ?? ''}
+                            value={activeYardages[idx] ?? ''}
                             onChange={(e) => handleUpdateDraftHole(idx, 'yardage', e.target.value)}
                             className="w-12 bg-stone-50 border border-stone-300 rounded px-1 py-0.5 text-right font-bold"
                           />
                         </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                      </div>
+                    ))}
+                  </div>
 
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setScannedDraft(null)}
-                    className="px-3.5 py-2 rounded-xl bg-white border border-stone-300 text-xs font-bold text-stone-700"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmScannedCourse}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl ${theme.headerBg} text-white text-xs font-bold`}
-                  >
-                    <Check className="w-4 h-4" /> Save Course to Library
-                  </button>
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setScannedDraft(null)}
+                      className="px-3.5 py-2 rounded-xl bg-white border border-stone-300 text-xs font-bold text-stone-700"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmScannedCourse}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl ${theme.headerBg} text-white text-xs font-bold`}
+                    >
+                      <Check className="w-4 h-4" /> Save Course &amp; All Tees
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </section>
 
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-4">
@@ -1069,7 +1132,7 @@ export default function SetupTab({
                 Course Library ({courses.length} Courses)
               </h2>
               <p className="text-xs text-stone-500">
-                Save 18-hole pars, stroke indexes, and optional hole yardages once and assign any course to any round.
+                Save 18-hole pars, stroke indexes, and all tee box yardages once. Select which tees to play on each round.
               </p>
             </div>
 
@@ -1087,7 +1150,7 @@ export default function SetupTab({
               />
               <input
                 type="text"
-                placeholder="Tees (e.g., Blue Tees)"
+                placeholder="Primary Tee Name (e.g., Blue)"
                 value={newCourseTees}
                 onChange={(e) => setNewCourseTees(e.target.value)}
                 className="sm:col-span-4 px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm"
@@ -1103,11 +1166,14 @@ export default function SetupTab({
             <div className="space-y-3">
               {courses.map((c) => {
                 const isExpanded = editingCourseId === c.id;
-                const courseHasYardages = (c.holes || []).some((h) => Number(h.yardage) > 0);
-                const totalHoleYardage = (c.holes || []).reduce(
-                  (s, h) => s + (Number(h.yardage) || 0),
-                  0
-                );
+                const teeBoxes = Array.isArray(c.teeBoxes) ? c.teeBoxes : [];
+                const activeTeeId = selectedTeeByCourseId[c.id] || teeBoxes[0]?.id || null;
+                const activeTee = teeBoxes.find((tb) => tb.id === activeTeeId) || teeBoxes[0] || null;
+                const activeYds = activeTee
+                  ? activeTee.holeYardages || []
+                  : (c.holes || []).map((h) => h.yardage ?? null);
+                const courseHasYardages = activeYds.some((y) => Number(y) > 0);
+                const totalHoleYardage = activeYds.reduce((s, y) => s + (Number(y) || 0), 0);
                 const showYardages =
                   showYardagesByCourseId[c.id] !== undefined
                     ? showYardagesByCourseId[c.id]
@@ -1119,8 +1185,10 @@ export default function SetupTab({
                       <div>
                         <div className="font-bold text-sm text-stone-900">{c.name}</div>
                         <div className="text-xs text-stone-500">
-                          Par {c.parTotal} • {c.tees}
-                          {totalHoleYardage > 0 && ` • ${totalHoleYardage.toLocaleString()} yds`}
+                          Par {c.parTotal} •{' '}
+                          {teeBoxes.length > 0
+                            ? `${teeBoxes.length} Tee Box${teeBoxes.length > 1 ? 'es' : ''} (${teeBoxes.map((t) => t.name).join(', ')})`
+                            : c.tees}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1143,7 +1211,7 @@ export default function SetupTab({
 
                     {isExpanded && (
                       <div className="p-3.5 bg-white border-t border-stone-200 space-y-3">
-                        {/* Edit Course Name & Tees */}
+                        {/* Course Name */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div>
                             <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
@@ -1161,18 +1229,72 @@ export default function SetupTab({
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
-                              Tees
+                              {activeTee ? 'Selected Tee Name' : 'Tees'}
                             </label>
-                            <input
-                              type="text"
-                              value={c.tees || ''}
-                              onChange={(e) =>
-                                handleUpdateCourseMeta &&
-                                handleUpdateCourseMeta(c.id, { tees: e.target.value })
-                              }
-                              className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
-                            />
+                            {activeTee ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={activeTee.name || ''}
+                                  onChange={(e) =>
+                                    handleRenameTeeBox(c, activeTee.id, e.target.value)
+                                  }
+                                  className="flex-1 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
+                                />
+                                {teeBoxes.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTeeBox(c, activeTee.id)}
+                                    className="p-1.5 text-stone-400 hover:text-red-700"
+                                    title="Delete Tee Box"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <input
+                                type="text"
+                                value={c.tees || ''}
+                                onChange={(e) =>
+                                  handleUpdateCourseMeta &&
+                                  handleUpdateCourseMeta(c.id, { tees: e.target.value })
+                                }
+                                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
+                              />
+                            )}
                           </div>
+                        </div>
+
+                        {/* Tee Box Selector + Add Tee */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {teeBoxes.map((tb) => {
+                            const isSelected = tb.id === activeTee?.id;
+                            return (
+                              <button
+                                key={tb.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedTeeByCourseId((prev) => ({ ...prev, [c.id]: tb.id }))
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                                  isSelected
+                                    ? `${theme.headerBg} text-white border-transparent`
+                                    : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-stone-100'
+                                }`}
+                              >
+                                {tb.name}
+                                {tb.yardage ? ` · ${tb.yardage}` : ''}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => handleAddTeeBoxToCourse(c)}
+                            className="px-2.5 py-1 rounded-lg text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 inline-flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Add Tee
+                          </button>
                         </div>
 
                         {/* Optional Hole Yardages Toggle */}
@@ -1189,7 +1311,7 @@ export default function SetupTab({
                               }
                               className="w-4 h-4 accent-[#0B3D2E]"
                             />
-                            Include hole yardages
+                            Edit hole yardages{activeTee ? ` (${activeTee.name})` : ''}
                           </label>
                           {showYardages && totalHoleYardage > 0 && (
                             <span className="text-xs font-bold text-stone-600">
@@ -1245,9 +1367,15 @@ export default function SetupTab({
                                     type="number"
                                     min="0"
                                     placeholder="–"
-                                    value={h.yardage ?? ''}
+                                    value={activeYds[idx] ?? ''}
                                     onChange={(e) =>
-                                      handleUpdateCourseHole(c, idx, 'yardage', e.target.value)
+                                      handleUpdateCourseHole(
+                                        c,
+                                        idx,
+                                        'yardage',
+                                        e.target.value,
+                                        activeTee?.id || null
+                                      )
                                     }
                                     className="w-12 bg-white border border-stone-300 rounded px-1 py-0.5 text-right font-bold"
                                   />
