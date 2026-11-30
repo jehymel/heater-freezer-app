@@ -1,19 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { initializeApp } from 'firebase/app';
 import {
-  getAuth,
   signInAnonymously,
   signInWithCustomToken,
   onAuthStateChanged
 } from 'firebase/auth';
 import {
-  getFirestore,
-  doc,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
-  collection,
   writeBatch
 } from 'firebase/firestore';
 import {
@@ -23,22 +18,22 @@ import {
   ChevronRight,
   Copy,
   Flag,
-  X,
   Shield,
   CheckCircle2,
   AlertCircle,
   Flame,
   Snowflake,
   Radio,
-  Lock,
   Share2,
   UserCheck,
   MapPin
 } from 'lucide-react';
+import { auth, db, publicCol, publicDoc, userPrefDoc } from './firebase';
 import RoundMatches from './RoundMatches';
 import ChampionshipBoard from './ChampionshipBoard';
 import ScorecardTab from './ScorecardTab';
 import SetupTab from './SetupTab';
+import AppModals from './AppModals';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
   getScrambleTeamHandicap,
@@ -46,457 +41,23 @@ import {
   summarizeEventChampionships
 } from './formats';
 import {
-  COMMISSIONER_PIN,
   EVENT_THEMES,
   ROUND_FORMATS,
   TEAM_COLOR_PALETTE,
   DEFAULT_PAR72_HOLES,
   buildSeedData
 } from './seedData';
-
-// ============================================================================
-// FIREBASE INITIALIZATION
-// ============================================================================
-
-const firebaseConfig =
-  typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-
-const publicCol = (name) => collection(db, 'artifacts', appId, 'public', 'data', name);
-const publicDoc = (name, id) => doc(db, 'artifacts', appId, 'public', 'data', name, id);
-const userPrefDoc = (uid) => doc(db, 'artifacts', appId, 'users', uid, 'prefs', 'profile');
-
-// ============================================================================
-// GOLF SCORING & HANDICAP HELPERS
-// ============================================================================
-
-function getStrokesOnHole(handicap, strokeIndex) {
-  const hcp = Math.round(Number(handicap) || 0);
-  if (hcp === 0) return 0;
-  if (hcp > 0) {
-    const base = Math.floor(hcp / 18);
-    const rem = hcp % 18;
-    return base + (strokeIndex <= rem ? 1 : 0);
-  }
-  const absHcp = Math.abs(hcp);
-  const base = Math.floor(absHcp / 18);
-  const rem = absHcp % 18;
-  return -(base + (19 - strokeIndex <= rem ? 1 : 0));
-}
-
-function getModifiedStablefordPoints(score, par) {
-  if (score === null || score === undefined) return 0;
-  const diff = score - par;
-  if (diff <= -3) return 8;
-  if (diff === -2) return 5;
-  if (diff === -1) return 2;
-  if (diff === 0) return 0;
-  if (diff === 1) return -1;
-  return -3;
-}
-
-function formatToPar(diff) {
-  if (diff === null || diff === undefined) return '–';
-  if (diff === 0) return 'E';
-  return diff > 0 ? `+${diff}` : `${diff}`;
-}
-
-function formatMatchPts(pts) {
-  const num = Number(pts) || 0;
-  return Number.isInteger(num) ? String(num) : num.toFixed(1);
-}
-
-function getScoreTerm(score, par) {
-  if (score === null || score === undefined) return '';
-  if (score === 1) return 'Ace!';
-  const diff = score - par;
-  if (diff <= -3) return 'Albatross';
-  if (diff === -2) return 'Eagle';
-  if (diff === -1) return 'Birdie';
-  if (diff === 0) return 'Par';
-  if (diff === 1) return 'Bogey';
-  if (diff === 2) return 'Double';
-  return `+${diff}`;
-}
-
-function getHoleScoreFromMap(scoresMap, eventId, roundId, playerId, holeNum) {
-  const docId = `${eventId}__${roundId}__${playerId}`;
-  const val = scoresMap[docId]?.[`h${holeNum}`];
-  return typeof val === 'number' ? val : null;
-}
-
-function calculatePlayerRoundStats(rosterPlayer, eventId, round, course, scoresMap) {
-  const holes = course?.holes || DEFAULT_PAR72_HOLES;
-  let grossFront = 0;
-  let grossBack = 0;
-  let netFront = 0;
-  let netBack = 0;
-  let parThru = 0;
-  let thru = 0;
-  let stableford = 0;
-  const grossByHole = [];
-  const netByHole = [];
-
-  for (let i = 0; i < 18; i++) {
-    const hole = holes[i];
-    const gross = getHoleScoreFromMap(scoresMap, eventId, round.id, rosterPlayer.playerId, hole.number);
-    grossByHole.push(gross);
-    if (gross !== null) {
-      const strokes = getStrokesOnHole(rosterPlayer.handicap, hole.si);
-      const net = gross - strokes;
-      netByHole.push(net);
-      thru++;
-      parThru += hole.par;
-      stableford += getModifiedStablefordPoints(net, hole.par);
-      if (i < 9) {
-        grossFront += gross;
-        netFront += net;
-      } else {
-        grossBack += gross;
-        netBack += net;
-      }
-    } else {
-      netByHole.push(null);
-    }
-  }
-
-  const grossTotal = grossFront + grossBack;
-  const netTotal = netFront + netBack;
-
-  return {
-    thru,
-    grossFront,
-    grossBack,
-    grossTotal,
-    grossToPar: thru > 0 ? grossTotal - parThru : null,
-    netFront,
-    netBack,
-    netTotal,
-    netToPar: thru > 0 ? netTotal - parThru : null,
-    stableford,
-    parThru,
-    grossByHole,
-    netByHole
-  };
-}
-
-function generateJoinCode(name, year) {
-  const clean = (name || 'GOLF').replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 4) || 'GOLF';
-  const yr = String(year || new Date().getFullYear()).slice(-2);
-  return `${clean}${yr}`;
-}
-
-function timeAgo(ts) {
-  if (!ts) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return 'just now';
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
-
-// ============================================================================
-// UI SUB-COMPONENTS
-// ============================================================================
-
-function ScoreBadge({ score, par, size = 'md' }) {
-  if (score === null || score === undefined) {
-    return <span className="inline-flex items-center justify-center text-stone-400 font-medium">–</span>;
-  }
-  const diff = score - par;
-  const dims =
-    size === 'lg'
-      ? 'w-11 h-11 text-xl font-extrabold'
-      : size === 'sm'
-      ? 'w-7 h-7 text-xs font-bold'
-      : 'w-8 h-8 text-sm font-bold';
-
-  if (diff <= -2) {
-    return (
-      <span
-        className={`inline-flex items-center justify-center rounded-full border-2 border-[#C8A24A] bg-[#C8A24A]/20 text-[#0B3D2E] ring-2 ring-[#0B3D2E] ring-offset-1 ${dims}`}
-        title={getScoreTerm(score, par)}
-      >
-        {score}
-      </span>
-    );
-  }
-  if (diff === -1) {
-    return (
-      <span
-        className={`inline-flex items-center justify-center rounded-full border-2 border-red-700 bg-red-50 text-red-800 ${dims}`}
-        title="Birdie"
-      >
-        {score}
-      </span>
-    );
-  }
-  if (diff === 0) {
-    return (
-      <span className={`inline-flex items-center justify-center text-stone-900 ${dims}`} title="Par">
-        {score}
-      </span>
-    );
-  }
-  if (diff === 1) {
-    return (
-      <span
-        className={`inline-flex items-center justify-center rounded-[3px] border-2 border-stone-500 bg-stone-100 text-stone-800 ${dims}`}
-        title="Bogey"
-      >
-        {score}
-      </span>
-    );
-  }
-  return (
-    <span
-      className={`inline-flex items-center justify-center rounded-[3px] border-2 border-slate-700 bg-slate-100 text-slate-900 ring-1 ring-slate-700 ring-offset-1 ${dims}`}
-      title={getScoreTerm(score, par)}
-    >
-      {score}
-    </span>
-  );
-}
-
-function StrokeDots({ strokes }) {
-  if (!strokes) return null;
-  if (strokes > 0) {
-    return (
-      <span
-        className="inline-flex items-center gap-0.5"
-        title={`Receives ${strokes} stroke${strokes > 1 ? 's' : ''}`}
-      >
-        {Array.from({ length: Math.min(strokes, 3) }).map((_, i) => (
-          <span key={i} className="w-2 h-2 rounded-full bg-[#C8A24A] inline-block" />
-        ))}
-      </span>
-    );
-  }
-  return (
-    <span className="text-[10px] font-bold text-red-700 bg-red-100 px-1 rounded">
-      +{Math.abs(strokes)}
-    </span>
-  );
-}
-
-function EventTypeBadge({ type }) {
-  if (type === 'heater') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-800 border border-amber-500/40">
-        <Flame className="w-3 h-3 text-amber-600" /> The Heater
-      </span>
-    );
-  }
-  if (type === 'freezer') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-900 border border-sky-400/50">
-        <Snowflake className="w-3 h-3 text-sky-600" /> The Freezer
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-700/15 text-emerald-900 border border-emerald-700/30">
-      <Flag className="w-3 h-3 text-emerald-700" /> Club Event
-    </span>
-  );
-}
-
-function PlayerScorecardModal({ rosterPlayer, event, round, course, scoresMap, team, theme, onClose }) {
-  if (!rosterPlayer || !round) return null;
-  const holes = course?.holes || DEFAULT_PAR72_HOLES;
-  const stats = calculatePlayerRoundStats(rosterPlayer, event.id, round, course, scoresMap);
-
-  const renderNine = (startIdx, title) => {
-    const slice = holes.slice(startIdx, startIdx + 9);
-    const parSum = slice.reduce((a, h) => a + h.par, 0);
-    const gSum = startIdx === 0 ? stats.grossFront : stats.grossBack;
-    const nSum = startIdx === 0 ? stats.netFront : stats.netBack;
-
-    return (
-      <div className="mb-4">
-        <div className="text-xs font-bold uppercase tracking-wider text-stone-700 mb-1.5 flex justify-between">
-          <span>{title}</span>
-          <span className="text-stone-500">Par {parSum}</span>
-        </div>
-        <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
-          <table className="w-full text-center text-xs border-collapse">
-            <thead>
-              <tr className={`${theme.headerBg} text-white`}>
-                <th className="py-1.5 px-2 text-left">Hole</th>
-                {slice.map((h) => (
-                  <th key={h.number} className="py-1.5 px-1.5">
-                    {h.number}
-                  </th>
-                ))}
-                <th className="py-1.5 px-2 bg-black/20">{startIdx === 0 ? 'OUT' : 'IN'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="bg-stone-100 text-stone-600 border-b border-stone-200">
-                <td className="py-1 px-2 text-left font-semibold">Par</td>
-                {slice.map((h) => (
-                  <td key={h.number} className="py-1 px-1">
-                    {h.par}
-                  </td>
-                ))}
-                <td className="py-1 px-2 font-bold text-stone-800">{parSum}</td>
-              </tr>
-              <tr className="text-stone-400 text-[10px] border-b border-stone-200">
-                <td className="py-1 px-2 text-left">HCP</td>
-                {slice.map((h) => (
-                  <td key={h.number} className="py-1 px-1">
-                    {h.si}
-                  </td>
-                ))}
-                <td className="py-1 px-2">–</td>
-              </tr>
-              <tr className="border-b border-stone-200">
-                <td className="py-2 px-2 text-left font-bold text-stone-800">Gross</td>
-                {slice.map((h, idx) => {
-                  const g = stats.grossByHole[startIdx + idx];
-                  const strokes = getStrokesOnHole(rosterPlayer.handicap, h.si);
-                  return (
-                    <td key={h.number} className="py-1.5 px-1">
-                      <div className="flex flex-col items-center gap-0.5">
-                        <ScoreBadge score={g} par={h.par} size="sm" />
-                        <div className="h-2 flex items-center">
-                          <StrokeDots strokes={strokes} />
-                        </div>
-                      </div>
-                    </td>
-                  );
-                })}
-                <td className="py-2 px-2 font-bold bg-stone-50">{gSum || '–'}</td>
-              </tr>
-              <tr className="bg-[#FBF9F2]">
-                <td className="py-1.5 px-2 text-left font-bold text-[#0B3D2E]">Net</td>
-                {slice.map((h, idx) => {
-                  const n = stats.netByHole[startIdx + idx];
-                  return (
-                    <td key={h.number} className="py-1.5 px-1 font-semibold text-[#0B3D2E]">
-                      {n !== null ? n : '–'}
-                    </td>
-                  );
-                })}
-                <td className="py-1.5 px-2 font-bold text-[#0B3D2E] bg-[#0B3D2E]/5">
-                  {nSum || '–'}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-2xl bg-[#FBF9F2] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-stone-300 max-h-[90vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className={`${theme.headerBg} text-white px-5 py-4 flex items-center justify-between`}>
-          <div>
-            <div className="flex items-center gap-2">
-              {team && (
-                <span
-                  className="w-3 h-3 rounded-full ring-2 ring-white/50"
-                  style={{ backgroundColor: team.color }}
-                />
-              )}
-              <h3 className="text-lg font-bold">{rosterPlayer.name}</h3>
-              <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">
-                HCP {rosterPlayer.handicap}
-              </span>
-            </div>
-            <p className="text-xs text-white/75 mt-0.5">
-              {round.name} • {course?.name || 'Course'} {team ? `• ${team.name}` : ''}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10"
-            aria-label="Close scorecard"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-4 gap-2 px-5 py-3 bg-stone-100 border-b border-stone-200 text-center">
-          <div>
-            <div className="text-[10px] uppercase font-semibold text-stone-500">Thru</div>
-            <div className="text-base font-bold">{stats.thru === 18 ? 'F' : stats.thru || '–'}</div>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase font-semibold text-stone-500">Gross</div>
-            <div className="text-base font-bold">
-              {stats.grossTotal || '–'}{' '}
-              <span className="text-xs text-stone-500">({formatToPar(stats.grossToPar)})</span>
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase font-semibold text-stone-500">Net</div>
-            <div className="text-base font-bold text-[#0B3D2E]">
-              {stats.netTotal || '–'}{' '}
-              <span className="text-xs">({formatToPar(stats.netToPar)})</span>
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase font-semibold text-stone-500">Stableford</div>
-            <div className="text-base font-bold text-amber-800">
-              {stats.thru > 0 ? `${stats.stableford} pts` : '–'}
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 overflow-y-auto">
-          {renderNine(0, 'Front Nine')}
-          {renderNine(9, 'Back Nine')}
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-1 text-[11px] text-stone-600">
-            <span className="flex items-center gap-1.5">
-              <ScoreBadge score={3} par={5} size="sm" /> Eagle+
-            </span>
-            <span className="flex items-center gap-1.5">
-              <ScoreBadge score={3} par={4} size="sm" /> Birdie
-            </span>
-            <span className="flex items-center gap-1.5">
-              <ScoreBadge score={4} par={4} size="sm" /> Par
-            </span>
-            <span className="flex items-center gap-1.5">
-              <ScoreBadge score={5} par={4} size="sm" /> Bogey
-            </span>
-            <span className="flex items-center gap-1.5">
-              <ScoreBadge score={6} par={4} size="sm" /> Double+
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const SCORECARD_HELPERS = {
-  getHoleScoreFromMap,
-  getStrokesOnHole,
-  getModifiedStablefordPoints,
-  calculatePlayerRoundStats,
-  getScoreTerm,
+import {
   formatToPar,
-  ScoreBadge,
-  StrokeDots
-};
-
-// ============================================================================
-// MAIN APPLICATION COMPONENT
-// ============================================================================
+  formatMatchPts,
+  getScoreTerm,
+  getHoleScoreFromMap,
+  calculatePlayerRoundStats,
+  generateJoinCode,
+  timeAgo,
+  EventTypeBadge,
+  SCORECARD_HELPERS
+} from './golfUtils';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -2097,349 +1658,43 @@ export default function App() {
       </nav>
 
       {/* MODALS */}
-      {showPlayingAsModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
-          onClick={() => setShowPlayingAsModal(false)}
-        >
-          <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={`${theme.headerBg} text-white px-5 py-4 flex items-center justify-between`}>
-              <div>
-                <h3 className="font-bold text-base">Who Are You Playing As?</h3>
-                <p className="text-xs text-white/75">
-                  Auto-filters Scorecard to your foursome for {activeEvent.name}
-                </p>
-              </div>
-              <button onClick={() => setShowPlayingAsModal(false)} className="p-1.5 rounded-full hover:bg-white/10">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto space-y-2">
-              {activeEvent.roster.map((rp) => {
-                const selected = playingAsPlayer?.playerId === rp.playerId;
-                return (
-                  <button
-                    key={rp.playerId}
-                    onClick={() => handleSelectPlayingAs(rp.playerId)}
-                    className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between transition-all ${
-                      selected
-                        ? 'border-[#0B3D2E] bg-emerald-50 font-bold'
-                        : 'border-stone-200 hover:bg-stone-50'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-sm font-bold text-stone-900">{rp.name}</div>
-                      <div className="text-xs text-stone-500">
-                        HCP {rp.handicap} • Group {rp.group || 1}
-                      </div>
-                    </div>
-                    {selected && <CheckCircle2 className="w-5 h-5 text-emerald-700" />}
-                  </button>
-                );
-              })}
-              <button
-                onClick={() => handleSelectPlayingAs(null)}
-                className="w-full p-3 rounded-xl border border-dashed border-stone-300 text-xs font-bold text-stone-600 hover:bg-stone-50"
-              >
-                Spectator / Show All Players
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showEventSwitcherModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
-          onClick={() => setShowEventSwitcherModal(false)}
-        >
-          <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={`${theme.headerBg} text-white px-5 py-4 flex items-center justify-between`}>
-              <h3 className="font-bold text-base">Switch Tournament / Event</h3>
-              <button onClick={() => setShowEventSwitcherModal(false)} className="p-1.5 rounded-full hover:bg-white/10">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto space-y-2.5">
-              {events.map((ev) => (
-                <button
-                  key={ev.id}
-                  onClick={() => handleSelectEvent(ev.id)}
-                  className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between ${
-                    ev.id === activeEvent.id
-                      ? 'border-[#0B3D2E] bg-emerald-50/70'
-                      : 'border-stone-200 hover:bg-stone-50'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-stone-900">{ev.name}</span>
-                      <EventTypeBadge type={ev.eventType} />
-                    </div>
-                    <div className="text-xs text-stone-500 mt-1">
-                      {ev.rounds?.length || 1} Round{(ev.rounds?.length || 1) > 1 ? 's' : ''} • Code: {ev.joinCode}
-                    </div>
-                  </div>
-                  {ev.id === activeEvent.id && <CheckCircle2 className="w-5 h-5 text-emerald-700" />}
-                </button>
-              ))}
-              <button
-                onClick={() => {
-                  setShowEventSwitcherModal(false);
-                  setActiveTab('setup');
-                  setSetupSubTab('events');
-                }}
-                className="w-full py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold text-stone-800"
-              >
-                Manage All Events &amp; Hall of Fame
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showShareModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
-          onClick={() => setShowShareModal(false)}
-        >
-          <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={`${theme.headerBg} text-white px-5 py-4 flex items-center justify-between`}>
-              <h3 className="font-bold text-base flex items-center gap-2">
-                <Share2 className="w-4 h-4" /> Share / Join Event
-              </h3>
-              <button onClick={() => setShowShareModal(false)} className="p-1.5 rounded-full hover:bg-white/10">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4">
-              <div className="text-center p-4 rounded-2xl bg-stone-50 border border-stone-200">
-                <div className="text-[11px] uppercase font-bold tracking-wider text-stone-500">
-                  Active Event Join Code
-                </div>
-                <div className="text-3xl font-mono font-extrabold tracking-widest text-stone-900 mt-1">
-                  {activeEvent.joinCode}
-                </div>
-                <p className="text-xs text-stone-500 mt-1">
-                  All golfers connected to this app sync live in real time.
-                </p>
-                <button
-                  onClick={handleCopyGroupText}
-                  className={`mt-3 w-full py-2.5 rounded-xl ${theme.headerBg} text-white text-xs font-bold flex items-center justify-center gap-1.5`}
-                >
-                  <Copy className="w-3.5 h-3.5" /> Copy Standings &amp; Join Code
-                </button>
-              </div>
-
-              <form onSubmit={handleJoinByCode} className="space-y-2">
-                <label className="block text-xs font-bold text-stone-700">
-                  Switch by Join Code
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="e.g. HEAT26 or FRZ26"
-                    value={joinCodeInput}
-                    onChange={(e) => setJoinCodeInput(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-sm font-mono uppercase"
-                  />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold"
-                  >
-                    Join
-                  </button>
-                </div>
-              </form>
-
-              {user && (
-                <div className="pt-2 border-t border-stone-200 text-[10px] text-stone-400 break-all">
-                  Connected Device User ID: <span className="font-mono text-stone-600">{user.uid}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showCreateEventModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
-          onClick={() => setShowCreateEventModal(false)}
-        >
-          <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={`${theme.headerBg} text-white px-5 py-4 flex items-center justify-between`}>
-              <h3 className="font-bold text-base">Create New Golf Event</h3>
-              <button onClick={() => setShowCreateEventModal(false)} className="p-1.5 rounded-full hover:bg-white/10">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateEvent} className="p-5 space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-stone-600 mb-1">Event Name</label>
-                <input
-                  type="text"
-                  value={createEventForm.name}
-                  onChange={(e) => setCreateEventForm((f) => ({ ...f, name: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-semibold"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-stone-600 mb-1">Year</label>
-                  <input
-                    type="number"
-                    value={createEventForm.year}
-                    onChange={(e) => setCreateEventForm((f) => ({ ...f, year: Number(e.target.value) }))}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-stone-600 mb-1">Rounds (1–6)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="6"
-                    value={createEventForm.roundsCount}
-                    onChange={(e) =>
-                      setCreateEventForm((f) => ({ ...f, roundsCount: Number(e.target.value) }))
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-semibold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-stone-600 mb-1">Series Theme</label>
-                  <select
-                    value={createEventForm.eventType}
-                    onChange={(e) => setCreateEventForm((f) => ({ ...f, eventType: e.target.value }))}
-                    className="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold bg-white"
-                  >
-                    <option value="heater">The Heater (Summer)</option>
-                    <option value="freezer">The Freezer (Winter)</option>
-                    <option value="custom">Custom Event</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-stone-600 mb-1">Teams</label>
-                  <select
-                    value={createEventForm.teamMode}
-                    onChange={(e) => setCreateEventForm((f) => ({ ...f, teamMode: e.target.value }))}
-                    className="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold bg-white"
-                  >
-                    <option value="teams">Team Competition</option>
-                    <option value="individual">Individual Only</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-600 mb-1">
-                  Clone Roster &amp; Settings From (Optional)
-                </label>
-                <select
-                  value={createEventForm.cloneFromId}
-                  onChange={(e) => setCreateEventForm((f) => ({ ...f, cloneFromId: e.target.value }))}
-                  className="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs bg-white"
-                >
-                  <option value="">Start Fresh from Club Directory</option>
-                  {events.map((ev) => (
-                    <option key={ev.id} value={ev.id}>
-                      Clone {ev.name} ({ev.roster?.length || 0} players)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                className={`w-full py-3 rounded-xl ${theme.headerBg} text-white font-bold text-sm`}
-              >
-                Create &amp; Launch Event
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {showPinPrompt && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setShowPinPrompt(false)}
-        >
-          <div
-            className="w-full max-w-xs bg-white rounded-2xl p-5 shadow-2xl space-y-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-bold text-base text-stone-900 flex items-center gap-2">
-              <Lock className="w-4 h-4 text-amber-600" /> Unlock Commissioner Setup
-            </h3>
-            <p className="text-xs text-stone-500">
-              Enter PIN (default: <strong>{COMMISSIONER_PIN}</strong>) to edit handicaps, courses, or tournament settings.
-            </p>
-            <input
-              type="password"
-              maxLength={4}
-              value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
-              placeholder="1234"
-              className="w-full px-3 py-2 text-center text-lg tracking-widest font-mono border border-stone-300 rounded-xl"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={() => setShowPinPrompt(false)}
-                className="flex-1 py-2 rounded-xl bg-stone-100 text-xs font-bold text-stone-700"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  if (pinInput === COMMISSIONER_PIN) {
-                    setCommissionerUnlocked(true);
-                    setShowPinPrompt(false);
-                    setPinInput('');
-                    showToast('Commissioner Setup unlocked');
-                  } else {
-                    showToast('Incorrect PIN (hint: 1234)', 'error');
-                  }
-                }}
-                className={`flex-1 py-2 rounded-xl ${theme.headerBg} text-white text-xs font-bold`}
-              >
-                Unlock
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {modalRosterPlayer && (
-        <PlayerScorecardModal
-          rosterPlayer={modalRosterPlayer}
-          event={activeEvent}
-          round={activeRound}
-          course={activeCourse}
-          scoresMap={effectiveScoresMap}
-          team={(activeEvent.teams || []).find((t) => t.id === modalRosterPlayer.teamId)}
-          theme={theme}
-          onClose={() => setModalPlayerId(null)}
-        />
-      )}
+      <AppModals
+        theme={theme}
+        user={user}
+        events={events}
+        activeEvent={activeEvent}
+        activeRound={activeRound}
+        activeCourse={activeCourse}
+        effectiveScoresMap={effectiveScoresMap}
+        playingAsPlayer={playingAsPlayer}
+        showPlayingAsModal={showPlayingAsModal}
+        setShowPlayingAsModal={setShowPlayingAsModal}
+        handleSelectPlayingAs={handleSelectPlayingAs}
+        showEventSwitcherModal={showEventSwitcherModal}
+        setShowEventSwitcherModal={setShowEventSwitcherModal}
+        handleSelectEvent={handleSelectEvent}
+        setActiveTab={setActiveTab}
+        setSetupSubTab={setSetupSubTab}
+        showShareModal={showShareModal}
+        setShowShareModal={setShowShareModal}
+        handleCopyGroupText={handleCopyGroupText}
+        joinCodeInput={joinCodeInput}
+        setJoinCodeInput={setJoinCodeInput}
+        handleJoinByCode={handleJoinByCode}
+        showCreateEventModal={showCreateEventModal}
+        setShowCreateEventModal={setShowCreateEventModal}
+        createEventForm={createEventForm}
+        setCreateEventForm={setCreateEventForm}
+        handleCreateEvent={handleCreateEvent}
+        showPinPrompt={showPinPrompt}
+        setShowPinPrompt={setShowPinPrompt}
+        pinInput={pinInput}
+        setPinInput={setPinInput}
+        setCommissionerUnlocked={setCommissionerUnlocked}
+        showToast={showToast}
+        modalRosterPlayer={modalRosterPlayer}
+        setModalPlayerId={setModalPlayerId}
+      />
     </div>
   );
 }
