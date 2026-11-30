@@ -354,7 +354,7 @@ export default function App() {
     const chosen = (activeEvent.roster || []).find((p) => p.playerId === playerId);
     if (chosen) {
       setScorecardFilter('myGroup');
-      showToast(`Playing as ${chosen.name} (Group ${chosen.group || 1})`);
+      showToast(`Playing as ${chosen.name}`);
     } else {
       setScorecardFilter('all');
       showToast('Viewing as Spectator (All Players)');
@@ -691,6 +691,7 @@ export default function App() {
       status: 'active',
       joinCode: generateJoinCode(createEventForm.name, year),
       teamMode: createEventForm.teamMode,
+      teamScoringMode: 'match_points',
       teams,
       roster,
       rounds,
@@ -773,12 +774,50 @@ export default function App() {
   };
 
   const handleAddTeamToEvent = async () => {
-    if (!activeEvent || (activeEvent.teams?.length || 0) >= 6) return;
+    if (!activeEvent || (activeEvent.teams?.length || 0) >= 12) return;
     const nextIdx = activeEvent.teams?.length || 0;
     const color = TEAM_COLOR_PALETTE[nextIdx % TEAM_COLOR_PALETTE.length].hex;
     await updateActiveEventDoc({
       teams: [...(activeEvent.teams || []), { id: `t_${Date.now()}`, name: `Team ${nextIdx + 1}`, color }]
     });
+  };
+
+  const handleApplyTeamPreset = async (preset) => {
+    if (!activeEvent) return;
+    const roster = activeEvent.roster || [];
+    const totalPlayers = Math.max(2, roster.length);
+
+    let teamCount = 2;
+    if (preset === 'teams_of_4') {
+      teamCount = Math.min(12, Math.max(2, Math.ceil(totalPlayers / 4)));
+    } else if (preset === 'teams_of_2') {
+      teamCount = Math.min(12, Math.max(2, Math.ceil(totalPlayers / 2)));
+    }
+
+    const nextTeams = Array.from({ length: teamCount }).map((_, idx) => {
+      const existing = activeEvent.teams?.[idx];
+      return {
+        id: existing?.id || `t_${Date.now()}_${idx + 1}`,
+        name: existing?.name || `Team ${idx + 1}`,
+        color: existing?.color || TEAM_COLOR_PALETTE[idx % TEAM_COLOR_PALETTE.length].hex
+      };
+    });
+
+    const teamSize = preset === 'teams_of_2' ? 2 : preset === 'teams_of_4' ? 4 : Math.ceil(roster.length / 2);
+    const nextRoster = roster.map((rp, idx) => {
+      const teamIdx =
+        preset === 'two_big'
+          ? idx % 2
+          : Math.min(teamCount - 1, Math.floor(idx / Math.max(1, teamSize)));
+      return { ...rp, teamId: nextTeams[teamIdx].id };
+    });
+
+    await updateActiveEventDoc({
+      teamMode: 'teams',
+      teams: nextTeams,
+      roster: nextRoster
+    });
+    showToast(`Set up ${teamCount} teams and assigned ${roster.length} golfers`);
   };
 
   const handleAddRoundToEvent = async () => {
@@ -808,8 +847,9 @@ export default function App() {
     [activeEvent]
   );
 
-  const matchTeamA = activeEvent?.teams?.[0] || { id: 't_1', name: 'Team 1', color: '#0B3D2E' };
-  const matchTeamB = activeEvent?.teams?.[1] || { id: 't_2', name: 'Team 2', color: '#991B1B' };
+  const matchTeams = activeEvent?.teams || [];
+  const matchTeamA = matchTeams[0] || { id: 't_1', name: 'Team 1', color: '#0B3D2E' };
+  const matchTeamB = matchTeams[1] || { id: 't_2', name: 'Team 2', color: '#991B1B' };
 
   const scoresByRoundId = useMemo(() => {
     if (!activeEvent) return {};
@@ -845,6 +885,8 @@ export default function App() {
       return {
         teamATotalPoints: 0,
         teamBTotalPoints: 0,
+        teamStandingsByPoints: [],
+        teamStandingsByNet: [],
         roundBreakdowns: [],
         totalQualifyingMatches: 0,
         qualifyingRoundNames: [],
@@ -853,11 +895,12 @@ export default function App() {
     }
     return summarizeEventChampionships(activeEvent.rounds || [], {
       players: matchPlayers,
+      teams: matchTeams,
       scoresByRoundId,
       holesByRoundId,
       fallbackHoles: DEFAULT_PAR72_HOLES
     });
-  }, [activeEvent, matchPlayers, scoresByRoundId, holesByRoundId]);
+  }, [activeEvent, matchPlayers, matchTeams, scoresByRoundId, holesByRoundId]);
 
   const fallbackNetStandings = useMemo(() => {
     if (!activeEvent?.roster?.length) return [];
@@ -907,14 +950,16 @@ export default function App() {
 
     let winningTeamName = 'Individual Champion';
     if (activeEvent.teamMode === 'teams') {
-      const aPts = championshipSummary.teamATotalPoints;
-      const bPts = championshipSummary.teamBTotalPoints;
-      if (aPts > bPts) {
-        winningTeamName = `${matchTeamA.name} (${formatMatchPts(aPts)} - ${formatMatchPts(bPts)} pts)`;
-      } else if (bPts > aPts) {
-        winningTeamName = `${matchTeamB.name} (${formatMatchPts(bPts)} - ${formatMatchPts(aPts)} pts)`;
-      } else {
-        winningTeamName = `Tied (${formatMatchPts(aPts)} - ${formatMatchPts(bPts)} pts)`;
+      const mode = activeEvent.teamScoringMode || 'match_points';
+      const topTeam =
+        mode === 'field_net'
+          ? championshipSummary.teamStandingsByNet[0]
+          : championshipSummary.teamStandingsByPoints[0];
+      if (topTeam) {
+        winningTeamName =
+          mode === 'field_net'
+            ? `${topTeam.name} (${formatToPar(topTeam.netToPar)} Net)`
+            : `${topTeam.name} (${formatMatchPts(topTeam.matchPoints)} pts)`;
       }
     }
 
@@ -958,6 +1003,10 @@ export default function App() {
     (activeEvent.roster || []).forEach((rp) => {
       rosterById[rp.playerId] = rp;
     });
+    const teamsById = {};
+    matchTeams.forEach((t) => {
+      teamsById[t.id] = t;
+    });
 
     const cards = [];
     (activeRound.groups || []).forEach((group, gIdx) => {
@@ -965,11 +1014,13 @@ export default function App() {
       const groupName = group.name || `Group ${gIdx + 1}`;
       (group.matches || []).forEach((match, mIdx) => {
         [
-          { sideKey: 'A', ids: match.sideA || [], team: matchTeamA },
-          { sideKey: 'B', ids: match.sideB || [], team: matchTeamB }
-        ].forEach(({ sideKey, ids, team }) => {
+          { sideKey: 'A', ids: match.sideA || [], fallbackTeam: matchTeamA, explicitTeamId: match.sideATeamId },
+          { sideKey: 'B', ids: match.sideB || [], fallbackTeam: matchTeamB, explicitTeamId: match.sideBTeamId }
+        ].forEach(({ sideKey, ids, fallbackTeam, explicitTeamId }) => {
           const members = ids.map((id) => rosterById[id]).filter(Boolean);
           if (members.length === 0) return;
+          const inferredTeamId = explicitTeamId || members.find((m) => m.teamId)?.teamId;
+          const team = (inferredTeamId && teamsById[inferredTeamId]) || fallbackTeam;
           cards.push({
             key: `${groupId}-${match.id || mIdx}-${sideKey}`,
             groupId,
@@ -985,7 +1036,7 @@ export default function App() {
       });
     });
     return cards;
-  }, [activeEvent, activeRound, isCaptainsChoiceRound, matchTeamA, matchTeamB]);
+  }, [activeEvent, activeRound, isCaptainsChoiceRound, matchTeams, matchTeamA, matchTeamB]);
 
   const filteredPairCards = useMemo(() => {
     if (!isCaptainsChoiceRound) return [];
@@ -1203,6 +1254,23 @@ export default function App() {
     }
     if (scorecardFilter === 'mine' && playingAsPlayer) return [playingAsPlayer];
     if (scorecardFilter === 'myGroup' && playingAsPlayer) {
+      // Prefer the active round's match group if this player is paired in it
+      const roundGroup = (activeRound?.groups || []).find((g) =>
+        (g.matches || []).some(
+          (m) =>
+            (m.sideA || []).includes(playingAsPlayer.playerId) ||
+            (m.sideB || []).includes(playingAsPlayer.playerId)
+        )
+      );
+      if (roundGroup) {
+        const ids = [];
+        (roundGroup.matches || []).forEach((m) => {
+          [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
+            if (pid && !ids.includes(pid)) ids.push(pid);
+          });
+        });
+        return activeEvent.roster.filter((p) => ids.includes(p.playerId));
+      }
       return activeEvent.roster.filter((p) => (p.group || 1) === (playingAsPlayer.group || 1));
     }
     if (scorecardFilter.startsWith('group-')) {
@@ -1210,7 +1278,7 @@ export default function App() {
       return activeEvent.roster.filter((p) => (p.group || 1) === g);
     }
     return activeEvent.roster;
-  }, [activeEvent, scorecardFilter, playingAsPlayer, selectedMatchGroup]);
+  }, [activeEvent, activeRound, scorecardFilter, playingAsPlayer, selectedMatchGroup]);
 
   const handleCopyGroupText = async () => {
     if (!activeEvent || !activeRound) return;
@@ -1221,9 +1289,20 @@ export default function App() {
     lines.push('');
 
     if (activeEvent.teamMode === 'teams') {
-      lines.push('🏆 TEAM CUP (MATCH POINTS):');
-      lines.push(`• ${matchTeamA.name}: ${formatMatchPts(championshipSummary.teamATotalPoints)} pts`);
-      lines.push(`• ${matchTeamB.name}: ${formatMatchPts(championshipSummary.teamBTotalPoints)} pts`);
+      const mode = activeEvent.teamScoringMode || 'match_points';
+      if (mode === 'field_net') {
+        lines.push('🏆 TEAM CUP (FIELD LOW NET):');
+        championshipSummary.teamStandingsByNet.forEach((t, idx) => {
+          lines.push(
+            `${idx + 1}. ${t.name}: ${t.holesPlayed > 0 ? `${formatToPar(t.netToPar)} (${t.netTotal} Net)` : '–'}`
+          );
+        });
+      } else {
+        lines.push('🏆 TEAM CUP (MATCH POINTS):');
+        championshipSummary.teamStandingsByPoints.forEach((t, idx) => {
+          lines.push(`${idx + 1}. ${t.name}: ${formatMatchPts(t.matchPoints)} pts`);
+        });
+      }
       lines.push('');
     }
 
@@ -1457,8 +1536,10 @@ export default function App() {
 
             <ChampionshipBoard
               rounds={activeEvent.rounds || []}
+              teams={matchTeams}
               teamA={matchTeamA}
               teamB={matchTeamB}
+              defaultTeamScoringMode={activeEvent.teamScoringMode || 'match_points'}
               players={matchPlayers}
               scoresByRoundId={scoresByRoundId}
               holesByRoundId={holesByRoundId}
@@ -1538,6 +1619,7 @@ export default function App() {
 
             <RoundMatches
               round={activeRound}
+              teams={matchTeams}
               teamA={matchTeamA}
               teamB={matchTeamB}
               players={matchPlayers}
@@ -1605,6 +1687,7 @@ export default function App() {
             updateActiveRoundFields={updateActiveRoundFields}
             handleAddRoundToEvent={handleAddRoundToEvent}
             handleAddTeamToEvent={handleAddTeamToEvent}
+            handleApplyTeamPreset={handleApplyTeamPreset}
             handleTogglePlayerInEvent={handleTogglePlayerInEvent}
             handleUpdateRosterPlayer={handleUpdateRosterPlayer}
             newMasterPlayerName={newMasterPlayerName}
