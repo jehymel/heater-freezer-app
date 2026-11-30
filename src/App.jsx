@@ -19,7 +19,6 @@ import {
 import {
   Trophy,
   ClipboardList,
-  Sparkles,
   Settings,
   Plus,
   Minus,
@@ -29,13 +28,8 @@ import {
   Copy,
   Check,
   Trash2,
-  Edit2,
-  RotateCcw,
   Flag,
-  Award,
   X,
-  Target,
-  Zap,
   Shield,
   CheckCircle2,
   AlertCircle,
@@ -50,8 +44,7 @@ import {
   MapPin,
   Layers,
   Crown,
-  BookOpen,
-  Hash
+  BookOpen
 } from 'lucide-react';
 import RoundMatches from './RoundMatches';
 import ChampionshipBoard from './ChampionshipBoard';
@@ -290,16 +283,8 @@ function buildSeedData() {
         courseId: 'crs_pinehurst',
         format: 'best_ball_match',
         status: 'completed',
-        ctp: {
-          3: { playerId: 'pl_mike', distance: "7' 2\"" },
-          6: { playerId: 'pl_dave', distance: "11' 6\"" },
-          12: { playerId: 'pl_jon', distance: "4' 9\"" },
-          16: { playerId: 'pl_ryan', distance: "9' 1\"" }
-        },
-        longDrive: {
-          9: { playerId: 'pl_mike', distance: '296 yds' },
-          18: { playerId: 'pl_chris', distance: '284 yds' }
-        }
+        ctp: {},
+        longDrive: {}
       },
       {
         id: 'r2',
@@ -308,13 +293,8 @@ function buildSeedData() {
         courseId: 'crs_oceanlinks',
         format: 'best_ball_stroke',
         status: 'live',
-        ctp: {
-          3: { playerId: 'pl_chris', distance: "6' 4\"" },
-          7: { playerId: 'pl_tyler', distance: "10' 8\"" }
-        },
-        longDrive: {
-          9: { playerId: 'pl_jon', distance: '289 yds' }
-        }
+        ctp: {},
+        longDrive: {}
       },
       {
         id: 'r3',
@@ -327,14 +307,6 @@ function buildSeedData() {
         longDrive: {}
       }
     ],
-    sideGames: {
-      skinsBuyIn: 20,
-      skinsCarryover: false,
-      ctpPayout: 10,
-      longDrivePayout: 15,
-      longDriveHoles: [9, 18],
-      mainPotBuyIn: 50
-    },
     championSummary: null,
     createdAt: now - 86400000 * 2,
     updatedAt: now
@@ -365,26 +337,10 @@ function buildSeedData() {
         courseId: 'crs_wildwood',
         format: 'stroke',
         status: 'completed',
-        ctp: {
-          3: { playerId: 'pl_jake', distance: "5' 11\"" },
-          6: { playerId: 'pl_jon', distance: "8' 3\"" },
-          12: { playerId: 'pl_mike', distance: "9' 7\"" },
-          16: { playerId: 'pl_dave', distance: "12' 1\"" }
-        },
-        longDrive: {
-          8: { playerId: 'pl_jake', distance: '278 yds' },
-          18: { playerId: 'pl_mike', distance: '271 yds' }
-        }
+        ctp: {},
+        longDrive: {}
       }
     ],
-    sideGames: {
-      skinsBuyIn: 15,
-      skinsCarryover: true,
-      ctpPayout: 10,
-      longDrivePayout: 10,
-      longDriveHoles: [8, 18],
-      mainPotBuyIn: 40
-    },
     championSummary: {
       winnerName: 'Jon Carter',
       winningTeamName: 'Individual Champion',
@@ -590,88 +546,6 @@ function calculatePlayerRoundStats(rosterPlayer, eventId, round, course, scoresM
     parThru,
     grossByHole,
     netByHole
-  };
-}
-
-function calculateSkinsForRound(event, round, course, scoresMap, mode = 'net') {
-  const holes = course?.holes || DEFAULT_PAR72_HOLES;
-  const carryover = Boolean(event.sideGames?.skinsCarryover);
-  const holeResults = [];
-  let carried = 0;
-
-  for (let i = 0; i < 18; i++) {
-    const hole = holes[i];
-    const entries = [];
-    (event.roster || []).forEach((rp) => {
-      const gross = getHoleScoreFromMap(scoresMap, event.id, round.id, rp.playerId, hole.number);
-      if (gross !== null) {
-        const strokes = getStrokesOnHole(rp.handicap, hole.si);
-        const val = mode === 'net' ? gross - strokes : gross;
-        entries.push({ player: rp, score: val, gross });
-      }
-    });
-
-    if (entries.length < 2) {
-      holeResults.push({
-        holeNumber: hole.number,
-        par: hole.par,
-        status: 'pending',
-        winner: null,
-        winningScore: null,
-        skinsValue: 1 + (carryover ? carried : 0),
-        tiedCount: 0
-      });
-      continue;
-    }
-
-    const minScore = Math.min(...entries.map((e) => e.score));
-    const leaders = entries.filter((e) => e.score === minScore);
-
-    if (leaders.length === 1) {
-      const value = 1 + (carryover ? carried : 0);
-      carried = 0;
-      holeResults.push({
-        holeNumber: hole.number,
-        par: hole.par,
-        status: 'won',
-        winner: leaders[0].player,
-        winningScore: minScore,
-        skinsValue: value,
-        tiedCount: 0
-      });
-    } else {
-      if (carryover) carried += 1;
-      holeResults.push({
-        holeNumber: hole.number,
-        par: hole.par,
-        status: 'tied',
-        winner: null,
-        winningScore: minScore,
-        skinsValue: 0,
-        tiedCount: leaders.length
-      });
-    }
-  }
-
-  const byPlayer = {};
-  (event.roster || []).forEach((rp) => {
-    byPlayer[rp.playerId] = { player: rp, count: 0, holes: [] };
-  });
-
-  let totalSkinsAwarded = 0;
-  holeResults.forEach((hr) => {
-    if (hr.status === 'won' && hr.winner) {
-      byPlayer[hr.winner.playerId].count += hr.skinsValue;
-      byPlayer[hr.winner.playerId].holes.push(hr.holeNumber);
-      totalSkinsAwarded += hr.skinsValue;
-    }
-  });
-
-  return {
-    holeResults,
-    playerSkins: Object.values(byPlayer).sort((a, b) => b.count - a.count),
-    totalSkinsAwarded,
-    unclaimedCarry: carryover ? carried : 0
   };
 }
 
@@ -1004,16 +878,15 @@ export default function App() {
   // UI Navigation State
   const [activeEventId, setActiveEventId] = useState(null);
   const [activeRoundId, setActiveRoundId] = useState(null);
-  const [activeTab, setActiveTab] = useState('leaderboard'); // 'leaderboard' | 'matches' | 'scorecard' | 'sidegames' | 'setup'
+  const [activeTab, setActiveTab] = useState('leaderboard'); // 'leaderboard' | 'matches' | 'scorecard' | 'setup'
   const [setupSubTab, setSetupSubTab] = useState('events'); // 'events' | 'eventConfig' | 'roster' | 'courses'
 
   // Leaderboard & Scorecard View Controls
   const [leaderboardScope, setLeaderboardScope] = useState('overall'); // 'overall' | 'round'
-  const [leaderboardMode, setLeaderboardMode] = useState('net'); // 'net' | 'gross' | 'stableford' | 'teams'
+  const [leaderboardMode, setLeaderboardMode] = useState('net'); // 'net' | 'gross' | 'stableford'
   const [activeHoleIdx, setActiveHoleIdx] = useState(0);
   const [scorecardFilter, setScorecardFilter] = useState('myGroup');
   const [selectedMatchGroup, setSelectedMatchGroup] = useState(null);
-  const [skinsMode, setSkinsMode] = useState('net');
 
   // Modals & Overlays
   const [modalPlayerId, setModalPlayerId] = useState(null);
@@ -1583,14 +1456,6 @@ export default function App() {
 
     let teams = [];
     let roster = [];
-    let sideGames = {
-      skinsBuyIn: createEventForm.eventType === 'freezer' ? 15 : 20,
-      skinsCarryover: createEventForm.eventType === 'freezer',
-      ctpPayout: 10,
-      longDrivePayout: 15,
-      longDriveHoles: [9, 18],
-      mainPotBuyIn: createEventForm.eventType === 'freezer' ? 40 : 50
-    };
 
     const cloneSource = createEventForm.cloneFromId
       ? events.find((ev) => ev.id === createEventForm.cloneFromId)
@@ -1605,7 +1470,6 @@ export default function App() {
           handicap: master ? master.defaultHandicap : rp.handicap
         };
       });
-      sideGames = { ...cloneSource.sideGames };
     } else {
       if (createEventForm.teamMode === 'teams') {
         teams =
@@ -1655,7 +1519,6 @@ export default function App() {
       teams,
       roster,
       rounds,
-      sideGames,
       championSummary: null,
       createdAt: Date.now(),
       updatedAt: Date.now()
@@ -1769,27 +1632,8 @@ export default function App() {
     showToast(`Added Round ${n}`);
   };
 
-  const handleCompleteAndCrownChampion = async () => {
-    if (!activeEvent || !leaderboardRows.length) return;
-    const top = leaderboardRows[0];
-    const topTeam = teamSummary.standings[0];
-    const championSummary = {
-      winnerName: top.player.name,
-      winningTeamName:
-        activeEvent.teamMode === 'teams' && topTeam
-          ? `${topTeam.team.name} (${topTeam.displayValue})`
-          : 'Individual Champion',
-      winningScoreLabel: `${formatToPar(top.netToPar)} Net (${top.grossTotal} Gross)`
-    };
-    await updateActiveEventDoc({
-      status: 'completed',
-      championSummary
-    });
-    showToast(`Crowned ${top.player.name} as ${activeEvent.name} Champion!`);
-  };
-
   // ============================================================================
-  // MATCH ADAPTERS, COMPUTED LEADERBOARD, TEAM CUP (MATCH POINTS), SKINS & PAYOUTS
+  // MATCH ADAPTERS, CHAMPIONSHIPS & SCORECARDS
   // ============================================================================
 
   const matchPlayers = useMemo(
@@ -1829,17 +1673,29 @@ export default function App() {
     return map;
   }, [activeEvent, coursesById]);
 
+  const championshipSummary = useMemo(() => {
+    if (!activeEvent) {
+      return {
+        teamATotalPoints: 0,
+        teamBTotalPoints: 0,
+        roundBreakdowns: [],
+        totalQualifyingMatches: 0,
+        qualifyingRoundNames: [],
+        individualStandings: []
+      };
+    }
+    return summarizeEventChampionships(activeEvent.rounds || [], {
+      players: matchPlayers,
+      scoresByRoundId,
+      holesByRoundId,
+      fallbackHoles: DEFAULT_PAR72_HOLES
+    });
+  }, [activeEvent, matchPlayers, scoresByRoundId, holesByRoundId]);
+
   const targetRoundsForLeaderboard = useMemo(() => {
     if (!activeEvent?.rounds?.length) return [];
     if (leaderboardScope === 'round' && activeRound) return [activeRound];
     return activeEvent.rounds.filter((r) => r.format !== 'best_ball_captains_choice');
-  }, [activeEvent, activeRound, leaderboardScope]);
-
-  // All rounds (including Captain's Choice) count toward Team Cup Match Points
-  const targetRoundsForTeamCup = useMemo(() => {
-    if (!activeEvent?.rounds?.length) return [];
-    if (leaderboardScope === 'round' && activeRound) return [activeRound];
-    return activeEvent.rounds;
   }, [activeEvent, activeRound, leaderboardScope]);
 
   const leaderboardRows = useMemo(() => {
@@ -1919,125 +1775,36 @@ export default function App() {
     leaderboardMode
   ]);
 
-  // Team Cup Standings powered strictly by Match Points
-  const teamSummary = useMemo(() => {
-    if (!activeEvent || activeEvent.teamMode !== 'teams' || !activeEvent.teams?.length) {
-      return { standings: [], roundBreakdowns: [], totalMatches: 0, completedMatches: 0 };
-    }
+  const handleCompleteAndCrownChampion = async () => {
+    if (!activeEvent) return;
+    const topInd = championshipSummary.individualStandings.find((p) => p.holesPlayed > 0);
+    const fallbackTop = leaderboardRows[0];
+    if (!topInd && !fallbackTop) return;
 
-    const champ = summarizeEventChampionships(targetRoundsForTeamCup, {
-      players: matchPlayers,
-      scoresByRoundId,
-      holesByRoundId,
-      fallbackHoles: DEFAULT_PAR72_HOLES
-    });
+    const winnerName = topInd ? topInd.name : fallbackTop.player.name;
+    const winningScoreLabel = topInd
+      ? `${formatToPar(topInd.netToPar)} Net (${topInd.netTotal} Net / ${topInd.grossTotal} Gross)`
+      : `${formatToPar(fallbackTop.netToPar)} Net (${fallbackTop.grossTotal} Gross)`;
 
-    const totalMatches = champ.roundBreakdowns.reduce((sum, rb) => sum + rb.totalMatches, 0);
-    const completedMatches = champ.roundBreakdowns.reduce((sum, rb) => sum + rb.completedMatches, 0);
-
-    const standings = activeEvent.teams.map((t, idx) => {
-      const pts = idx === 0 ? champ.teamATotalPoints : idx === 1 ? champ.teamBTotalPoints : 0;
-      const members = (activeEvent.roster || []).filter((p) => p.teamId === t.id);
-      return {
-        team: t,
-        members,
-        matchPoints: pts,
-        displayValue: `${formatMatchPts(pts)} pts`,
-        roundPoints: champ.roundBreakdowns.map((rb) => ({
-          roundId: rb.roundId,
-          roundName: rb.roundName,
-          formatLabel: rb.formatLabel,
-          points: idx === 0 ? rb.teamAPoints : idx === 1 ? rb.teamBPoints : 0
-        }))
-      };
-    });
-
-    standings.sort((a, b) => b.matchPoints - a.matchPoints);
-
-    return {
-      standings,
-      roundBreakdowns: champ.roundBreakdowns,
-      totalMatches,
-      completedMatches
-    };
-  }, [activeEvent, targetRoundsForTeamCup, matchPlayers, scoresByRoundId, holesByRoundId]);
-
-  const activeSkins = useMemo(() => {
-    if (!activeEvent || !activeRound) {
-      return { holeResults: [], playerSkins: [], totalSkinsAwarded: 0, unclaimedCarry: 0 };
-    }
-    return calculateSkinsForRound(
-      activeEvent,
-      activeRound,
-      activeCourse,
-      effectiveScoresMap,
-      skinsMode
-    );
-  }, [activeEvent, activeRound, activeCourse, effectiveScoresMap, skinsMode]);
-
-  const par3Holes = useMemo(
-    () => (activeCourse?.holes || DEFAULT_PAR72_HOLES).filter((h) => h.par === 3),
-    [activeCourse]
-  );
-
-  // Complete Payout Ledger
-  const payoutLedger = useMemo(() => {
-    if (!activeEvent || !activeRound) {
-      return { skinsPot: 0, skinValue: 0, mainPot: 0, rows: [] };
-    }
-    const roster = activeEvent.roster || [];
-    const sg = activeEvent.sideGames || {};
-    const skinsPot = roster.length * (Number(sg.skinsBuyIn) || 0);
-    const skinValue = activeSkins.totalSkinsAwarded > 0 ? skinsPot / activeSkins.totalSkinsAwarded : 0;
-    const mainPot = roster.length * (Number(sg.mainPotBuyIn) || 0);
-
-    const map = {};
-    roster.forEach((rp) => {
-      map[rp.playerId] = {
-        player: rp,
-        skinsCount: 0,
-        skinsAmt: 0,
-        ctpAmt: 0,
-        ldAmt: 0,
-        mainPotAmt: 0,
-        total: 0
-      };
-    });
-
-    activeSkins.playerSkins.forEach((ps) => {
-      if (map[ps.player.playerId]) {
-        map[ps.player.playerId].skinsCount = ps.count;
-        map[ps.player.playerId].skinsAmt = ps.count * skinValue;
+    let winningTeamName = 'Individual Champion';
+    if (activeEvent.teamMode === 'teams') {
+      const aPts = championshipSummary.teamATotalPoints;
+      const bPts = championshipSummary.teamBTotalPoints;
+      if (aPts > bPts) {
+        winningTeamName = `${matchTeamA.name} (${formatMatchPts(aPts)} - ${formatMatchPts(bPts)} pts)`;
+      } else if (bPts > aPts) {
+        winningTeamName = `${matchTeamB.name} (${formatMatchPts(bPts)} - ${formatMatchPts(aPts)} pts)`;
+      } else {
+        winningTeamName = `Tied (${formatMatchPts(aPts)} - ${formatMatchPts(bPts)} pts)`;
       }
-    });
-
-    const ctpPay = Number(sg.ctpPayout) || 0;
-    Object.values(activeRound.ctp || {}).forEach((e) => {
-      if (e?.playerId && map[e.playerId]) map[e.playerId].ctpAmt += ctpPay;
-    });
-
-    const ldPay = Number(sg.longDrivePayout) || 0;
-    Object.values(activeRound.longDrive || {}).forEach((e) => {
-      if (e?.playerId && map[e.playerId]) map[e.playerId].ldAmt += ldPay;
-    });
-
-    const rankedActive = leaderboardRows.filter((r) => r.thru > 0);
-    if (mainPot > 0 && rankedActive.length >= 2) {
-      const firstId = rankedActive[0].player.playerId;
-      const secondId = rankedActive[1].player.playerId;
-      if (map[firstId]) map[firstId].mainPotAmt += mainPot * 0.7;
-      if (map[secondId]) map[secondId].mainPotAmt += mainPot * 0.3;
-    } else if (mainPot > 0 && rankedActive.length === 1) {
-      const firstId = rankedActive[0].player.playerId;
-      if (map[firstId]) map[firstId].mainPotAmt += mainPot;
     }
 
-    const rows = Object.values(map)
-      .map((r) => ({ ...r, total: r.skinsAmt + r.ctpAmt + r.ldAmt + r.mainPotAmt }))
-      .sort((a, b) => b.total - a.total);
-
-    return { skinsPot, skinValue, mainPot, rows };
-  }, [activeEvent, activeRound, activeSkins, leaderboardRows]);
+    await updateActiveEventDoc({
+      status: 'completed',
+      championSummary: { winnerName, winningTeamName, winningScoreLabel }
+    });
+    showToast(`Crowned ${winnerName} as ${activeEvent.name} Champion!`);
+  };
 
   const eventActivities = useMemo(() => {
     if (!activeEvent) return [];
@@ -2339,34 +2106,38 @@ export default function App() {
     lines.push(`⛳ ${activeCourse.name} | Join Code: ${activeEvent.joinCode}`);
     lines.push('');
 
-    if (activeEvent.teamMode === 'teams' && teamSummary.standings.length) {
-      lines.push('🏆 TEAM CUP STANDINGS (MATCH POINTS):');
-      teamSummary.standings.forEach((ts, idx) => {
-        lines.push(`${idx + 1}. ${ts.team.name}: ${ts.displayValue}`);
-      });
+    if (activeEvent.teamMode === 'teams') {
+      lines.push('🏆 TEAM CUP (MATCH POINTS):');
+      lines.push(`• ${matchTeamA.name}: ${formatMatchPts(championshipSummary.teamATotalPoints)} pts`);
+      lines.push(`• ${matchTeamB.name}: ${formatMatchPts(championshipSummary.teamBTotalPoints)} pts`);
       lines.push('');
     }
 
-    lines.push(`📊 LEADERBOARD (${leaderboardScope === 'overall' ? 'OVERALL' : activeRound.name} - ${leaderboardMode.toUpperCase()}):`);
-    leaderboardRows.forEach((row) => {
-      const thruStr = row.thru === 0 ? '-' : leaderboardScope === 'round' && row.thru === 18 ? 'F' : `${row.thru}`;
-      const scoreStr =
-        row.thru === 0
-          ? '–'
-          : leaderboardMode === 'stableford'
-          ? `${row.stableford} pts`
-          : leaderboardMode === 'gross'
-          ? `${formatToPar(row.grossToPar)} (${row.grossTotal})`
-          : `${formatToPar(row.netToPar)} (${row.netTotal})`;
-      lines.push(`${row.rank}. ${row.player.name} — ${scoreStr} [Thru ${thruStr}]`);
-    });
-
-    const skinWinners = activeSkins.playerSkins.filter((ps) => ps.count > 0);
-    if (skinWinners.length) {
-      lines.push('');
-      lines.push(`💰 ${skinsMode.toUpperCase()} SKINS ($${payoutLedger.skinValue.toFixed(2)}/skin):`);
-      skinWinners.forEach((w) => {
-        lines.push(`• ${w.player.name}: ${w.count} (Holes ${w.holes.join(', ')})`);
+    const activeInd = championshipSummary.individualStandings.filter((p) => p.holesPlayed > 0);
+    if (activeInd.length > 0) {
+      lines.push(
+        `👑 INDIVIDUAL CHAMPION (LOW NET · ${championshipSummary.qualifyingRoundNames.join(', ')}):`
+      );
+      activeInd.forEach((p, idx) => {
+        lines.push(
+          `${idx + 1}. ${p.name} — ${formatToPar(p.netToPar)} (${p.netTotal} Net) [Thru ${p.holesPlayed}]`
+        );
+      });
+    } else {
+      lines.push(
+        `📊 SCORECARDS (${leaderboardScope === 'overall' ? 'OVERALL' : activeRound.name} - ${leaderboardMode.toUpperCase()}):`
+      );
+      leaderboardRows.forEach((row) => {
+        const thruStr = row.thru === 0 ? '-' : leaderboardScope === 'round' && row.thru === 18 ? 'F' : `${row.thru}`;
+        const scoreStr =
+          row.thru === 0
+            ? '–'
+            : leaderboardMode === 'stableford'
+            ? `${row.stableford} pts`
+            : leaderboardMode === 'gross'
+            ? `${formatToPar(row.grossToPar)} (${row.grossTotal})`
+            : `${formatToPar(row.netToPar)} (${row.netTotal})`;
+        lines.push(`${row.rank}. ${row.player.name} — ${scoreStr} [Thru ${thruStr}]`);
       });
     }
 
@@ -2530,13 +2301,12 @@ export default function App() {
             </div>
           </div>
 
-          {/* Desktop Navigation Tabs */}
+          {/* Desktop Navigation Tabs (4 Tabs — Skins Removed) */}
           <nav className="hidden sm:flex items-center gap-1 mt-3 pt-2 border-t border-white/10">
             {[
-              { id: 'leaderboard', label: 'Live Leaderboard', icon: Trophy },
+              { id: 'leaderboard', label: 'Board', icon: Trophy },
               { id: 'matches', label: 'Matches', icon: Shield },
               { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
-              { id: 'sidegames', label: 'Side Games & Payouts', icon: Sparkles },
               { id: 'setup', label: 'Events & Setup', icon: Settings }
             ].map((t) => {
               const Icon = t.icon;
@@ -2580,7 +2350,7 @@ export default function App() {
         )}
 
         {/* ================================================================== */}
-        {/* TAB 1: LIVE LEADERBOARD                                            */}
+        {/* TAB 1: BOARD (TEAM CUP + INDIVIDUAL CHAMPION + PLAYER SCORECARDS)  */}
         {/* ================================================================== */}
         {activeTab === 'leaderboard' && (
           <div className="space-y-4">
@@ -2599,113 +2369,24 @@ export default function App() {
               </div>
             )}
 
-            {/* Team Cup Standings Banner (MATCH POINTS) */}
-            {activeEvent.teamMode === 'teams' && teamSummary.standings.length > 0 && (
-              <div className="rounded-2xl overflow-hidden shadow-sm border border-stone-200 bg-white">
-                <div className={`${theme.headerBg} px-4 py-2 flex items-center justify-between`}>
-                  <span className={`text-[11px] font-bold uppercase tracking-widest ${theme.accentText} flex items-center gap-1.5`}>
-                    <Shield className="w-3.5 h-3.5" />
-                    Team Cup Standings ({leaderboardScope === 'overall' ? 'All Rounds' : activeRound.name})
-                  </span>
-                  <span className="text-[11px] text-white/80 font-semibold">
-                    Match Points
-                    {teamSummary.totalMatches > 0
-                      ? ` · ${teamSummary.completedMatches}/${teamSummary.totalMatches} Final`
-                      : ''}
-                  </span>
-                </div>
+            {/* Team Cup (Match Points) & Individual Champion (Low Net) Boards */}
+            <ChampionshipBoard
+              rounds={activeEvent.rounds || []}
+              teamA={matchTeamA}
+              teamB={matchTeamB}
+              players={matchPlayers}
+              scoresByRoundId={scoresByRoundId}
+              holesByRoundId={holesByRoundId}
+              fallbackHoles={DEFAULT_PAR72_HOLES}
+            />
 
-                <div
-                  className={`grid ${
-                    teamSummary.standings.length === 2
-                      ? 'grid-cols-2'
-                      : 'grid-cols-2 sm:grid-cols-3'
-                  } divide-x divide-y divide-stone-200`}
-                >
-                  {teamSummary.standings.map((ts, idx) => {
-                    const isLeader =
-                      idx === 0 &&
-                      teamSummary.standings.length > 1 &&
-                      ts.matchPoints > teamSummary.standings[1].matchPoints;
-                    const isTied =
-                      teamSummary.standings.length > 1 &&
-                      teamSummary.standings[0].matchPoints === teamSummary.standings[1].matchPoints &&
-                      ts.matchPoints > 0;
-                    return (
-                      <div
-                        key={ts.team.id}
-                        className="p-3.5 flex items-center justify-between bg-gradient-to-br from-white to-stone-50/70"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-3 h-3 rounded-full shrink-0"
-                              style={{ backgroundColor: ts.team.color }}
-                            />
-                            <span className="font-bold text-sm sm:text-base truncate text-stone-900">
-                              {ts.team.name}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-stone-500 pl-5 mt-0.5">
-                            {isLeader ? 'Leading • ' : isTied ? 'Tied • ' : ''}
-                            {ts.members.length} players
-                          </div>
-                        </div>
-                        <div
-                          className="text-xl sm:text-2xl font-extrabold font-serif pl-2 tabular-nums shrink-0"
-                          style={{ color: ts.team.color }}
-                        >
-                          {ts.displayValue}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Round-by-Round Match Points Strip */}
-                <div className="bg-stone-50 border-t border-stone-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  {teamSummary.totalMatches === 0 ? (
-                    <span className="text-stone-500">
-                      Set round pairings on the Matches tab to track Team Cup match points.
-                    </span>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {teamSummary.roundBreakdowns.map((rb) => (
-                        <span
-                          key={rb.roundId}
-                          className="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-stone-200 text-[11px]"
-                        >
-                          <span className="font-semibold text-stone-700">{rb.roundName}:</span>
-                          <span className="font-bold tabular-nums" style={{ color: matchTeamA.color }}>
-                            {formatMatchPts(rb.teamAPoints)}
-                          </span>
-                          <span className="text-stone-300">-</span>
-                          <span className="font-bold tabular-nums" style={{ color: matchTeamB.color }}>
-                            {formatMatchPts(rb.teamBPoints)}
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('matches')}
-                    className="text-xs font-bold text-[#0B3D2E] hover:underline shrink-0"
-                  >
-                    View Matches →
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Leaderboard Filter Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Quick Action Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className={`inline-flex rounded-xl ${theme.secondaryBg} p-1 border border-stone-200`}>
                 {[
                   { id: 'net', label: 'Net' },
                   { id: 'gross', label: 'Gross' },
-                  { id: 'stableford', label: 'Stableford' },
-                  ...(activeEvent.teamMode === 'teams' ? [{ id: 'teams', label: 'Teams' }] : [])
+                  { id: 'stableford', label: 'Stableford' }
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -2721,232 +2402,175 @@ export default function App() {
                 ))}
               </div>
 
-              {activeEvent.rounds.length > 1 && (
-                <div className={`inline-flex rounded-xl ${theme.secondaryBg} p-1 border border-stone-200 text-xs`}>
-                  <button
-                    onClick={() => setLeaderboardScope('overall')}
-                    className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                      leaderboardScope === 'overall' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600'
-                    }`}
-                  >
-                    Overall
-                  </button>
-                  <button
-                    onClick={() => setLeaderboardScope('round')}
-                    className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                      leaderboardScope === 'round' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600'
-                    }`}
-                  >
-                    {activeRound.name}
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {activeEvent.rounds.length > 1 && (
+                  <div className={`inline-flex rounded-xl ${theme.secondaryBg} p-1 border border-stone-200 text-xs`}>
+                    <button
+                      onClick={() => setLeaderboardScope('overall')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
+                        leaderboardScope === 'overall' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600'
+                      }`}
+                    >
+                      Overall
+                    </button>
+                    <button
+                      onClick={() => setLeaderboardScope('round')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
+                        leaderboardScope === 'round' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600'
+                      }`}
+                    >
+                      {activeRound.name}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Teams Detailed Breakdown View (MATCH POINTS) */}
-            {leaderboardMode === 'teams' && activeEvent.teamMode === 'teams' ? (
-              <div className="space-y-3">
-                {teamSummary.standings.map((ts, idx) => (
-                  <div
-                    key={ts.team.id}
-                    className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs"
-                  >
-                    <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-7 h-7 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: ts.team.color }}
-                        >
-                          #{idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-bold text-stone-900">{ts.team.name}</div>
-                          <div className="text-[11px] text-stone-500 truncate">
-                            {ts.roundPoints.length > 0
-                              ? ts.roundPoints
-                                  .map((rp) => `${rp.roundName}: ${formatMatchPts(rp.points)} pts`)
-                                  .join(' • ')
-                              : 'Match Points'}
-                          </div>
-                        </div>
-                      </div>
-                      <div
-                        className="text-xl font-extrabold font-serif tabular-nums shrink-0"
-                        style={{ color: ts.team.color }}
-                      >
-                        {ts.displayValue}
-                      </div>
-                    </div>
-                    <div className="divide-y divide-stone-100">
-                      {leaderboardRows
-                        .filter((r) => r.player.teamId === ts.team.id)
-                        .map((row) => (
-                          <div
-                            key={row.player.playerId}
-                            onClick={() => setModalPlayerId(row.player.playerId)}
-                            className="px-4 py-2.5 flex items-center justify-between text-sm hover:bg-stone-50 cursor-pointer"
-                          >
-                            <div>
-                              <span className="font-bold text-stone-800">{row.player.name}</span>
-                              <span className="text-xs text-stone-500 ml-2">HCP {row.player.handicap}</span>
-                            </div>
-                            <div className="flex items-center gap-3 text-xs font-bold">
-                              <span className="text-stone-500">Thru {row.thru || '–'}</span>
-                              <span className="text-[#0B3D2E]">{formatToPar(row.netToPar)} Net</span>
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              /* Main Player Leaderboard Table */
-              <div className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className={`${theme.headerBg} text-white text-[11px] uppercase tracking-wider`}>
-                        <th className="py-3 pl-3 pr-1.5 w-11 text-center">Pos</th>
-                        <th className="py-3 px-2">Player</th>
-                        <th className="py-3 px-1.5 text-center w-12">Thru</th>
-                        {leaderboardScope === 'overall' && activeEvent.rounds.length > 1 && (
-                          <th className="py-3 px-1.5 text-center w-14 hidden sm:table-cell">Today</th>
-                        )}
-                        <th className="py-3 px-2 text-center w-16">
-                          {leaderboardMode === 'stableford' ? 'Pts' : 'To Par'}
-                        </th>
-                        <th className="py-3 pl-1.5 pr-3 text-right w-14">Tot</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100">
-                      {leaderboardRows.map((row) => {
-                        const team = (activeEvent.teams || []).find((t) => t.id === row.player.teamId);
-                        const isMe = playingAsPlayer?.playerId === row.player.playerId;
-                        const toParVal = leaderboardMode === 'gross' ? row.grossToPar : row.netToPar;
-                        const totalVal = leaderboardMode === 'gross' ? row.grossTotal : row.netTotal;
-                        const todayVal =
-                          leaderboardMode === 'gross' ? row.todayGrossToPar : row.todayNetToPar;
+            {/* Full Field Player Scorecards Table */}
+            <div className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className={`${theme.headerBg} text-white text-[11px] uppercase tracking-wider`}>
+                      <th className="py-3 pl-3 pr-1.5 w-11 text-center">Pos</th>
+                      <th className="py-3 px-2">Player</th>
+                      <th className="py-3 px-1.5 text-center w-12">Thru</th>
+                      {leaderboardScope === 'overall' && activeEvent.rounds.length > 1 && (
+                        <th className="py-3 px-1.5 text-center w-14 hidden sm:table-cell">Today</th>
+                      )}
+                      <th className="py-3 px-2 text-center w-16">
+                        {leaderboardMode === 'stableford' ? 'Pts' : 'To Par'}
+                      </th>
+                      <th className="py-3 pl-1.5 pr-3 text-right w-14">Tot</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {leaderboardRows.map((row) => {
+                      const team = (activeEvent.teams || []).find((t) => t.id === row.player.teamId);
+                      const isMe = playingAsPlayer?.playerId === row.player.playerId;
+                      const toParVal = leaderboardMode === 'gross' ? row.grossToPar : row.netToPar;
+                      const totalVal = leaderboardMode === 'gross' ? row.grossTotal : row.netTotal;
+                      const todayVal =
+                        leaderboardMode === 'gross' ? row.todayGrossToPar : row.todayNetToPar;
 
-                        return (
-                          <tr
-                            key={row.player.playerId}
-                            onClick={() => setModalPlayerId(row.player.playerId)}
-                            className={`cursor-pointer transition-colors hover:bg-stone-50 ${
-                              isMe ? 'bg-amber-50/70' : row.rank === 1 && row.thru > 0 ? 'bg-emerald-50/40' : ''
-                            }`}
-                          >
-                            <td className="py-3 pl-3 pr-1.5 text-center">
-                              <span
-                                className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-extrabold ${
-                                  row.thru === 0
-                                    ? 'text-stone-400'
-                                    : row.rank === 1
-                                    ? `${theme.accentBg} ${theme.accentDarkText}`
-                                    : row.rank === 2
-                                    ? 'bg-stone-200 text-stone-800'
-                                    : row.rank === 3
-                                    ? 'bg-amber-900/15 text-amber-900'
-                                    : 'text-stone-600'
-                                }`}
-                              >
-                                {row.thru === 0 ? '–' : row.rank}
-                              </span>
-                            </td>
-                            <td className="py-3 px-2">
-                              <div className="flex items-center gap-2">
-                                {team && (
-                                  <span
-                                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: team.color }}
-                                    title={team.name}
-                                  />
-                                )}
-                                <div className="min-w-0">
-                                  <div className="font-bold text-sm sm:text-base text-stone-900 truncate flex items-center gap-1.5">
-                                    <span>{row.player.name}</span>
-                                    {isMe && (
-                                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950">
-                                        You
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-stone-500 flex items-center gap-1.5">
-                                    <span>HCP {row.player.handicap}</span>
-                                    {team && (
-                                      <>
-                                        <span>•</span>
-                                        <span className="truncate">{team.name}</span>
-                                      </>
-                                    )}
-                                  </div>
+                      return (
+                        <tr
+                          key={row.player.playerId}
+                          onClick={() => setModalPlayerId(row.player.playerId)}
+                          className={`cursor-pointer transition-colors hover:bg-stone-50 ${
+                            isMe ? 'bg-amber-50/70' : row.rank === 1 && row.thru > 0 ? 'bg-emerald-50/40' : ''
+                          }`}
+                        >
+                          <td className="py-3 pl-3 pr-1.5 text-center">
+                            <span
+                              className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-extrabold ${
+                                row.thru === 0
+                                  ? 'text-stone-400'
+                                  : row.rank === 1
+                                  ? `${theme.accentBg} ${theme.accentDarkText}`
+                                  : row.rank === 2
+                                  ? 'bg-stone-200 text-stone-800'
+                                  : row.rank === 3
+                                  ? 'bg-amber-900/15 text-amber-900'
+                                  : 'text-stone-600'
+                              }`}
+                            >
+                              {row.thru === 0 ? '–' : row.rank}
+                            </span>
+                          </td>
+                          <td className="py-3 px-2">
+                            <div className="flex items-center gap-2">
+                              {team && (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: team.color }}
+                                  title={team.name}
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-bold text-sm sm:text-base text-stone-900 truncate flex items-center gap-1.5">
+                                  <span>{row.player.name}</span>
+                                  {isMe && (
+                                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950">
+                                      You
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-stone-500 flex items-center gap-1.5">
+                                  <span>HCP {row.player.handicap}</span>
+                                  {team && (
+                                    <>
+                                      <span>•</span>
+                                      <span className="truncate">{team.name}</span>
+                                    </>
+                                  )}
                                 </div>
                               </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-1.5 text-center text-xs font-bold text-stone-500">
+                            {row.thru === 0
+                              ? '–'
+                              : leaderboardScope === 'round' && row.thru === 18
+                              ? 'F'
+                              : leaderboardScope === 'overall' && row.todayThru > 0 && row.todayThru < 18
+                              ? `${row.todayThru}*`
+                              : row.thru}
+                          </td>
+                          {leaderboardScope === 'overall' && activeEvent.rounds.length > 1 && (
+                            <td className="py-3 px-1.5 text-center text-xs font-semibold text-stone-600 hidden sm:table-cell">
+                              {row.todayThru > 0 ? formatToPar(todayVal) : '–'}
                             </td>
-                            <td className="py-3 px-1.5 text-center text-xs font-bold text-stone-500">
-                              {row.thru === 0
-                                ? '–'
-                                : leaderboardScope === 'round' && row.thru === 18
-                                ? 'F'
-                                : leaderboardScope === 'overall' && row.todayThru > 0 && row.todayThru < 18
-                                ? `${row.todayThru}*`
-                                : row.thru}
-                            </td>
-                            {leaderboardScope === 'overall' && activeEvent.rounds.length > 1 && (
-                              <td className="py-3 px-1.5 text-center text-xs font-semibold text-stone-600 hidden sm:table-cell">
-                                {row.todayThru > 0 ? formatToPar(todayVal) : '–'}
-                              </td>
+                          )}
+                          <td className="py-3 px-2 text-center">
+                            {row.thru === 0 ? (
+                              <span className="text-stone-400">–</span>
+                            ) : leaderboardMode === 'stableford' ? (
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-md text-sm font-extrabold ${
+                                  row.stableford > 0
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : row.stableford < 0
+                                    ? 'bg-red-50 text-red-700'
+                                    : 'text-stone-700'
+                                }`}
+                              >
+                                {row.stableford > 0 ? `+${row.stableford}` : row.stableford}
+                              </span>
+                            ) : (
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-md text-sm font-extrabold ${
+                                  toParVal < 0
+                                    ? 'bg-red-700 text-white'
+                                    : toParVal === 0
+                                    ? `${theme.headerBg} text-white`
+                                    : 'text-stone-800'
+                                }`}
+                              >
+                                {formatToPar(toParVal)}
+                              </span>
                             )}
-                            <td className="py-3 px-2 text-center">
-                              {row.thru === 0 ? (
-                                <span className="text-stone-400">–</span>
-                              ) : leaderboardMode === 'stableford' ? (
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded-md text-sm font-extrabold ${
-                                    row.stableford > 0
-                                      ? 'bg-emerald-100 text-emerald-900'
-                                      : row.stableford < 0
-                                      ? 'bg-red-50 text-red-700'
-                                      : 'text-stone-700'
-                                  }`}
-                                >
-                                  {row.stableford > 0 ? `+${row.stableford}` : row.stableford}
-                                </span>
-                              ) : (
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded-md text-sm font-extrabold ${
-                                    toParVal < 0
-                                      ? 'bg-red-700 text-white'
-                                      : toParVal === 0
-                                      ? `${theme.headerBg} text-white`
-                                      : 'text-stone-800'
-                                  }`}
-                                >
-                                  {formatToPar(toParVal)}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 pl-1.5 pr-3 text-right font-bold text-sm text-stone-800">
-                              {row.thru > 0 ? totalVal : '–'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="px-4 py-2.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between text-[11px] text-stone-500">
-                  <span>Tap any player for 18-hole scorecard ({activeRound.name})</span>
-                  <button
-                    onClick={handleCopyGroupText}
-                    className="font-bold text-stone-800 hover:underline flex items-center gap-1"
-                  >
-                    <Copy className="w-3 h-3" /> Copy Recap
-                  </button>
-                </div>
+                          </td>
+                          <td className="py-3 pl-1.5 pr-3 text-right font-bold text-sm text-stone-800">
+                            {row.thru > 0 ? totalVal : '–'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            )}
+
+              <div className="px-4 py-2.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between text-[11px] text-stone-500">
+                <span>Tap any player for 18-hole scorecard ({activeRound.name})</span>
+                <button
+                  onClick={handleCopyGroupText}
+                  className="font-bold text-stone-800 hover:underline flex items-center gap-1"
+                >
+                  <Copy className="w-3 h-3" /> Copy Recap
+                </button>
+              </div>
+            </div>
 
             {/* Recent Activity Feed Card */}
             {eventActivities.length > 1 && (
@@ -2974,20 +2598,10 @@ export default function App() {
         )}
 
         {/* ================================================================== */}
-        {/* TAB 1B: MATCHES, PAIRINGS & TEAM/INDIVIDUAL CHAMPIONSHIPS          */}
+        {/* TAB 2: MATCHES & PAIRINGS                                          */}
         {/* ================================================================== */}
         {activeTab === 'matches' && (
-          <div className="space-y-5">
-            <ChampionshipBoard
-              rounds={activeEvent.rounds || []}
-              teamA={matchTeamA}
-              teamB={matchTeamB}
-              players={matchPlayers}
-              scoresByRoundId={scoresByRoundId}
-              holesByRoundId={holesByRoundId}
-              fallbackHoles={DEFAULT_PAR72_HOLES}
-            />
-
+          <div className="space-y-4">
             {/* Quick Round Switcher Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               {(activeEvent.rounds || []).map((r) => {
@@ -3031,7 +2645,7 @@ export default function App() {
         )}
 
         {/* ================================================================== */}
-        {/* TAB 2: MOBILE-FIRST LIVE SCORECARD                                 */}
+        {/* TAB 3: MOBILE-FIRST LIVE SCORECARD                                 */}
         {/* ================================================================== */}
         {activeTab === 'scorecard' && (
           <div className="space-y-4">
@@ -3479,358 +3093,6 @@ export default function App() {
         )}
 
         {/* ================================================================== */}
-        {/* TAB 3: SIDE GAMES, SKINS & PAYOUTS                                 */}
-        {/* ================================================================== */}
-        {activeTab === 'sidegames' && (
-          <div className="space-y-5">
-            {/* Skins Card */}
-            <section className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
-              <div className={`${theme.headerBg} text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2`}>
-                <div className="flex items-center gap-2">
-                  <Zap className={`w-4 h-4 ${theme.accentText}`} />
-                  <h2 className="font-bold text-sm sm:text-base">
-                    Skins Game — {activeRound.name}
-                  </h2>
-                </div>
-                <div className="inline-flex rounded-lg bg-black/25 p-0.5 text-xs">
-                  <button
-                    onClick={() => setSkinsMode('net')}
-                    className={`px-3 py-1 rounded-md font-bold ${
-                      skinsMode === 'net' ? `${theme.accentBg} ${theme.accentDarkText}` : 'text-white/80'
-                    }`}
-                  >
-                    Net Skins
-                  </button>
-                  <button
-                    onClick={() => setSkinsMode('gross')}
-                    className={`px-3 py-1 rounded-md font-bold ${
-                      skinsMode === 'gross' ? `${theme.accentBg} ${theme.accentDarkText}` : 'text-white/80'
-                    }`}
-                  >
-                    Gross Skins
-                  </button>
-                </div>
-              </div>
-
-              <div className={`grid grid-cols-3 divide-x divide-stone-200 ${theme.secondaryBg} border-b border-stone-200 text-center py-2.5`}>
-                <div>
-                  <div className="text-[10px] uppercase font-semibold text-stone-500">Skins Pot</div>
-                  <div className="text-base font-extrabold text-stone-900">${payoutLedger.skinsPot}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase font-semibold text-stone-500">Skins Won</div>
-                  <div className="text-base font-extrabold text-stone-900">
-                    {activeSkins.totalSkinsAwarded}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase font-semibold text-stone-500">Value / Skin</div>
-                  <div className="text-base font-extrabold text-[#0B3D2E]">
-                    ${payoutLedger.skinValue.toFixed(2)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 text-xs">
-                <div className="flex items-center gap-2">
-                  <label className="font-semibold text-stone-600">Skins Buy-In:</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={activeEvent.sideGames?.skinsBuyIn ?? 20}
-                    onChange={(e) =>
-                      updateActiveEventDoc({
-                        sideGames: {
-                          ...activeEvent.sideGames,
-                          skinsBuyIn: Math.max(0, Number(e.target.value))
-                        }
-                      })
-                    }
-                    className="w-16 px-2 py-1 rounded-lg border border-stone-300 font-bold text-center"
-                  />
-                  <span className="text-stone-400">/player</span>
-                </div>
-
-                <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-700">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(activeEvent.sideGames?.skinsCarryover)}
-                    onChange={(e) =>
-                      updateActiveEventDoc({
-                        sideGames: {
-                          ...activeEvent.sideGames,
-                          skinsCarryover: e.target.checked
-                        }
-                      })
-                    }
-                    className="w-4 h-4 accent-[#0B3D2E]"
-                  />
-                  Carryovers on Ties
-                </label>
-              </div>
-
-              <div className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {activeSkins.holeResults.map((hr) => (
-                  <div
-                    key={hr.holeNumber}
-                    className={`rounded-xl p-2.5 border text-xs ${
-                      hr.status === 'won'
-                        ? 'bg-emerald-50/70 border-[#C8A24A] shadow-xs'
-                        : hr.status === 'tied'
-                        ? 'bg-stone-50 border-stone-200 text-stone-500'
-                        : 'bg-white border-dashed border-stone-200 text-stone-400'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-bold text-stone-800">
-                        Hole {hr.holeNumber} <span className="text-[10px] font-normal text-stone-500">(P{hr.par})</span>
-                      </span>
-                      {hr.status === 'won' && (
-                        <span className="bg-[#C8A24A] text-[#0B3D2E] text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">
-                          {hr.skinsValue} Skin{hr.skinsValue > 1 ? 's' : ''}
-                        </span>
-                      )}
-                      {hr.status === 'tied' && (
-                        <span className="text-[10px] font-semibold text-stone-400">
-                          {activeEvent.sideGames?.skinsCarryover ? 'Carry' : 'Tied'}
-                        </span>
-                      )}
-                    </div>
-                    {hr.status === 'won' ? (
-                      <div className="flex items-center justify-between font-bold text-[#0B3D2E]">
-                        <span className="truncate">{hr.winner.name}</span>
-                        <span>({hr.winningScore})</span>
-                      </div>
-                    ) : hr.status === 'tied' ? (
-                      <div className="text-[11px]">
-                        Tied at {hr.winningScore} ({hr.tiedCount} tied)
-                      </div>
-                    ) : (
-                      <div className="text-[11px]">Awaiting scores</div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {/* CTP & Longest Drive */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* CTP */}
-              <section className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
-                <div className={`${theme.secondaryBg} px-4 py-3 border-b border-stone-200 flex items-center justify-between`}>
-                  <div className="flex items-center gap-2 font-bold text-sm text-stone-900">
-                    <Target className="w-4 h-4 text-[#C8A24A]" /> Closest to Pin (Par 3s)
-                  </div>
-                  <div className="flex items-center gap-1 text-xs">
-                    <span>$</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={activeEvent.sideGames?.ctpPayout ?? 10}
-                      onChange={(e) =>
-                        updateActiveEventDoc({
-                          sideGames: {
-                            ...activeEvent.sideGames,
-                            ctpPayout: Math.max(0, Number(e.target.value))
-                          }
-                        })
-                      }
-                      className="w-12 px-1 py-0.5 rounded border border-stone-300 bg-white font-bold text-center"
-                    />
-                  </div>
-                </div>
-                <div className="p-4 space-y-2.5">
-                  {par3Holes.map((h) => {
-                    const entry = activeRound.ctp?.[h.number] || { playerId: '', distance: '' };
-                    return (
-                      <div
-                        key={h.number}
-                        className="flex items-center gap-2 bg-stone-50 p-2 rounded-xl border border-stone-200"
-                      >
-                        <span className="w-14 text-xs font-bold text-stone-800 shrink-0">
-                          Hole {h.number}
-                        </span>
-                        <select
-                          value={entry.playerId}
-                          onChange={(e) =>
-                            updateActiveRoundFields(activeRound.id, (r) => ({
-                              ...r,
-                              ctp: { ...(r.ctp || {}), [h.number]: { ...entry, playerId: e.target.value } }
-                            }))
-                          }
-                          className="flex-1 min-w-0 text-xs bg-white border border-stone-300 rounded-lg px-2 py-1.5 font-medium"
-                        >
-                          <option value="">Select Winner...</option>
-                          {activeEvent.roster.map((p) => (
-                            <option key={p.playerId} value={p.playerId}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          placeholder="Dist"
-                          value={entry.distance}
-                          onChange={(e) =>
-                            updateActiveRoundFields(activeRound.id, (r) => ({
-                              ...r,
-                              ctp: { ...(r.ctp || {}), [h.number]: { ...entry, distance: e.target.value } }
-                            }))
-                          }
-                          className="w-20 text-xs bg-white border border-stone-300 rounded-lg px-2 py-1.5"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Long Drive */}
-              <section className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
-                <div className={`${theme.secondaryBg} px-4 py-3 border-b border-stone-200 flex items-center justify-between`}>
-                  <div className="flex items-center gap-2 font-bold text-sm text-stone-900">
-                    <Award className="w-4 h-4 text-[#C8A24A]" /> Longest Drive
-                  </div>
-                  <div className="flex items-center gap-1 text-xs">
-                    <span>$</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={activeEvent.sideGames?.longDrivePayout ?? 15}
-                      onChange={(e) =>
-                        updateActiveEventDoc({
-                          sideGames: {
-                            ...activeEvent.sideGames,
-                            longDrivePayout: Math.max(0, Number(e.target.value))
-                          }
-                        })
-                      }
-                      className="w-12 px-1 py-0.5 rounded border border-stone-300 bg-white font-bold text-center"
-                    />
-                  </div>
-                </div>
-                <div className="p-4 space-y-2.5">
-                  {(activeEvent.sideGames?.longDriveHoles || [9, 18]).map((holeNum, idx) => {
-                    const entry = activeRound.longDrive?.[holeNum] || { playerId: '', distance: '' };
-                    return (
-                      <div
-                        key={idx}
-                        className="flex items-center gap-2 bg-stone-50 p-2 rounded-xl border border-stone-200"
-                      >
-                        <select
-                          value={holeNum}
-                          onChange={(e) => {
-                            const nextHoles = [...(activeEvent.sideGames?.longDriveHoles || [9, 18])];
-                            nextHoles[idx] = Number(e.target.value);
-                            updateActiveEventDoc({
-                              sideGames: { ...activeEvent.sideGames, longDriveHoles: nextHoles }
-                            });
-                          }}
-                          className="w-20 text-xs font-bold bg-white border border-stone-300 rounded-lg px-1.5 py-1.5"
-                        >
-                          {(activeCourse.holes || DEFAULT_PAR72_HOLES)
-                            .filter((h) => h.par >= 4)
-                            .map((h) => (
-                              <option key={h.number} value={h.number}>
-                                Hole {h.number}
-                              </option>
-                            ))}
-                        </select>
-                        <select
-                          value={entry.playerId}
-                          onChange={(e) =>
-                            updateActiveRoundFields(activeRound.id, (r) => ({
-                              ...r,
-                              longDrive: {
-                                ...(r.longDrive || {}),
-                                [holeNum]: { ...entry, playerId: e.target.value }
-                              }
-                            }))
-                          }
-                          className="flex-1 min-w-0 text-xs bg-white border border-stone-300 rounded-lg px-2 py-1.5 font-medium"
-                        >
-                          <option value="">Select Winner...</option>
-                          {activeEvent.roster.map((p) => (
-                            <option key={p.playerId} value={p.playerId}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          placeholder="Yds"
-                          value={entry.distance}
-                          onChange={(e) =>
-                            updateActiveRoundFields(activeRound.id, (r) => ({
-                              ...r,
-                              longDrive: {
-                                ...(r.longDrive || {}),
-                                [holeNum]: { ...entry, distance: e.target.value }
-                              }
-                            }))
-                          }
-                          className="w-20 text-xs bg-white border border-stone-300 rounded-lg px-2 py-1.5"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            </div>
-
-            {/* Complete Payout Ledger */}
-            <section className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
-              <div className={`${theme.headerBg} text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2`}>
-                <div>
-                  <h3 className="font-bold text-sm">Payout Ledger</h3>
-                  <div className="text-[11px] text-white/75">
-                    Main Pot: ${payoutLedger.mainPot} (70/30) • Skins: ${payoutLedger.skinsPot}
-                  </div>
-                </div>
-                <button
-                  onClick={handleCopyGroupText}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${theme.accentBg} ${theme.accentDarkText}`}
-                >
-                  <Copy className="w-3.5 h-3.5" /> Copy Text Recap
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-stone-100 text-stone-600 border-b border-stone-200">
-                      <th className="py-2 px-3 text-left">Player</th>
-                      <th className="py-2 px-2 text-center">Main Pot</th>
-                      <th className="py-2 px-2 text-center">Skins</th>
-                      <th className="py-2 px-2 text-center">CTP/LD</th>
-                      <th className="py-2 px-3 text-right font-bold text-stone-900">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {payoutLedger.rows.map((r) => (
-                      <tr key={r.player.playerId}>
-                        <td className="py-2.5 px-3 font-bold text-stone-800">{r.player.name}</td>
-                        <td className="py-2.5 px-2 text-center text-stone-600">
-                          {r.mainPotAmt > 0 ? `$${r.mainPotAmt.toFixed(0)}` : '–'}
-                        </td>
-                        <td className="py-2.5 px-2 text-center text-stone-600">
-                          {r.skinsCount > 0 ? `$${r.skinsAmt.toFixed(2)} (${r.skinsCount})` : '–'}
-                        </td>
-                        <td className="py-2.5 px-2 text-center text-stone-600">
-                          {r.ctpAmt + r.ldAmt > 0 ? `$${(r.ctpAmt + r.ldAmt).toFixed(0)}` : '–'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-extrabold text-[#0B3D2E]">
-                          ${r.total.toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* ================================================================== */}
         {/* TAB 4: EVENTS HUB, HALL OF FAME, CLUB ROSTER & COURSE LIBRARY      */}
         {/* ================================================================== */}
         {activeTab === 'setup' && (
@@ -3928,7 +3190,7 @@ export default function App() {
                         <Snowflake className="w-4 h-4 text-sky-300" /> New Freezer
                       </div>
                       <div className="text-[11px] text-white/75 mt-1">
-                        1-Day Winter Outing • Net &amp; Skins
+                        1-Day Winter Outing • Individual Low Net
                       </div>
                     </button>
 
@@ -4560,15 +3822,14 @@ export default function App() {
       </main>
 
       {/* ==================================================================== */}
-      {/* MOBILE BOTTOM NAVIGATION BAR                                         */}
+      {/* MOBILE BOTTOM NAVIGATION BAR (4 TABS — SKINS REMOVED)                */}
       {/* ==================================================================== */}
       <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}>
-        <div className="grid grid-cols-5 h-16">
+        <div className="grid grid-cols-4 h-16">
           {[
             { id: 'leaderboard', label: 'Board', icon: Trophy },
             { id: 'matches', label: 'Matches', icon: Shield },
             { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
-            { id: 'sidegames', label: 'Skins', icon: Sparkles },
             { id: 'setup', label: 'Events', icon: Settings }
           ].map((t) => {
             const Icon = t.icon;
@@ -4735,7 +3996,7 @@ export default function App() {
                   onClick={handleCopyGroupText}
                   className={`mt-3 w-full py-2.5 rounded-xl ${theme.headerBg} text-white text-xs font-bold flex items-center justify-center gap-1.5`}
                 >
-                  <Copy className="w-3.5 h-3.5" /> Copy Leaderboard &amp; Join Code
+                  <Copy className="w-3.5 h-3.5" /> Copy Standings &amp; Join Code
                 </button>
               </div>
 
