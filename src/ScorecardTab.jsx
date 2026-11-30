@@ -251,6 +251,9 @@ export default function ScorecardTab({
           </div>
           <div className="flex items-center justify-center gap-2 mt-1 text-xs font-semibold text-white/90">
             <span className="bg-white/15 px-2.5 py-0.5 rounded-full">Par {activeHole.par}</span>
+            {activeHole.yardage > 0 && (
+              <span className="bg-white/15 px-2.5 py-0.5 rounded-full">{activeHole.yardage} yds</span>
+            )}
             <span className="bg-white/15 px-2.5 py-0.5 rounded-full">HCP {activeHole.si}</span>
           </div>
         </div>
