@@ -58,7 +58,8 @@ import ChampionshipBoard from './ChampionshipBoard';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
   getScrambleTeamHandicap,
-  getStrokesForHole
+  getStrokesForHole,
+  summarizeEventChampionships
 } from './formats';
 
 // ============================================================================
@@ -184,7 +185,6 @@ const DEFAULT_PAR72_HOLES = [
 function buildSeedData() {
   const now = Date.now();
 
-  // 1. Master Club Directory (10 golfers)
   const players = [
     { id: 'pl_jon', name: 'Jon Carter', defaultHandicap: 7, nickname: 'Commish', createdAt: now },
     { id: 'pl_mike', name: 'Mike Reynolds', defaultHandicap: 5, nickname: 'Lefty', createdAt: now },
@@ -198,7 +198,6 @@ function buildSeedData() {
     { id: 'pl_sam', name: 'Sam Holloway', defaultHandicap: 18, nickname: 'Sammy', createdAt: now }
   ];
 
-  // 2. Persistent Course Library (3 courses including Wildwood Green GC)
   const courses = [
     {
       id: 'crs_wildwood',
@@ -261,7 +260,6 @@ function buildSeedData() {
     }
   ];
 
-  // 3. Events: The Heater 2026 (Active) & The Freezer 2026 (Completed)
   const heaterEvent = {
     id: 'evt_heater_2026',
     name: 'The Heater 2026',
@@ -396,7 +394,6 @@ function buildSeedData() {
     updatedAt: now - 86400000 * 150
   };
 
-  // Helper to turn array of numbers into { h1: 4, h2: 5, ... }
   const arrToScoreDoc = (eventId, roundId, playerId, arr) => {
     const obj = { eventId, roundId, playerId, updatedAt: now, updatedBy: 'Seed' };
     arr.forEach((val, idx) => {
@@ -410,9 +407,7 @@ function buildSeedData() {
     };
   };
 
-  // 4. Scorecards for Heater R1 (Complete), Heater R2 (Live thru 9-12), Freezer R1 (Complete)
   const scores = [
-    // Heater R1 (Pinehurst No. 2 Style - Par 72) - Completed
     arrToScoreDoc('evt_heater_2026', 'r1', 'pl_jon', [4, 5, 3, 5, 4, 3, 5, 4, 4, 4, 5, 2, 5, 4, 5, 3, 5, 4]),
     arrToScoreDoc('evt_heater_2026', 'r1', 'pl_mike', [4, 4, 2, 5, 4, 3, 5, 4, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]),
     arrToScoreDoc('evt_heater_2026', 'r1', 'pl_dave', [5, 5, 4, 5, 4, 3, 6, 5, 5, 5, 5, 3, 5, 5, 4, 4, 5, 5]),
@@ -422,7 +417,6 @@ function buildSeedData() {
     arrToScoreDoc('evt_heater_2026', 'r1', 'pl_matt', [5, 6, 4, 6, 5, 4, 6, 5, 5, 5, 6, 3, 5, 5, 5, 4, 5, 5]),
     arrToScoreDoc('evt_heater_2026', 'r1', 'pl_ben', [4, 5, 4, 5, 5, 3, 5, 5, 4, 5, 5, 4, 5, 5, 5, 3, 5, 4]),
 
-    // Heater R2 (Ocean Links - Par 71) - LIVE IN PROGRESS (Group 1 thru 12, Group 2 thru 10)
     arrToScoreDoc('evt_heater_2026', 'r2', 'pl_jon', [4, 4, 3, 4, 5, 4, 3, 4, 4, 4, 5, 3]),
     arrToScoreDoc('evt_heater_2026', 'r2', 'pl_mike', [4, 5, 3, 5, 4, 4, 2, 4, 4, 4, 4, 3]),
     arrToScoreDoc('evt_heater_2026', 'r2', 'pl_dave', [5, 5, 4, 5, 5, 4, 4, 5, 4, 5, 5, 3]),
@@ -432,7 +426,6 @@ function buildSeedData() {
     arrToScoreDoc('evt_heater_2026', 'r2', 'pl_matt', [5, 6, 4, 5, 6, 5, 4, 5, 5, 5]),
     arrToScoreDoc('evt_heater_2026', 'r2', 'pl_ben', [5, 4, 3, 5, 5, 4, 3, 5, 4, 5]),
 
-    // Freezer 2026 R1 (Wildwood Green GC - Par 72) - Completed
     arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_jon', [4, 5, 3, 5, 5, 3, 4, 5, 4, 5, 5, 3, 5, 4, 4, 3, 5, 5]),
     arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_mike', [4, 4, 3, 5, 5, 3, 5, 5, 4, 4, 5, 3, 5, 4, 5, 3, 5, 5]),
     arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_dave', [5, 5, 3, 6, 5, 4, 4, 6, 4, 5, 5, 4, 5, 5, 5, 3, 5, 5]),
@@ -441,7 +434,6 @@ function buildSeedData() {
     arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_sam', [6, 5, 4, 6, 6, 4, 5, 6, 5, 5, 6, 4, 5, 5, 6, 4, 6, 5])
   ];
 
-  // 5. Initial Live Activity Feed items for The Heater 2026
   const activities = [
     {
       id: 'act_1',
@@ -520,6 +512,11 @@ function formatToPar(diff) {
   if (diff === null || diff === undefined) return '–';
   if (diff === 0) return 'E';
   return diff > 0 ? `+${diff}` : `${diff}`;
+}
+
+function formatMatchPts(pts) {
+  const num = Number(pts) || 0;
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }
 
 function getScoreTerm(score, par) {
@@ -676,142 +673,6 @@ function calculateSkinsForRound(event, round, course, scoresMap, mode = 'net') {
     totalSkinsAwarded,
     unclaimedCarry: carryover ? carried : 0
   };
-}
-
-function calculateTeamStandings(event, targetRounds, coursesById, scoresMap) {
-  if (event.teamMode !== 'teams' || !event.teams?.length) {
-    return { standings: [], ryderMatches: [] };
-  }
-
-  const teamAcc = {};
-  event.teams.forEach((t) => {
-    teamAcc[t.id] = {
-      team: t,
-      members: (event.roster || []).filter((p) => p.teamId === t.id),
-      netToPar: 0,
-      bestBallToPar: 0,
-      stableford: 0,
-      matchPoints: 0,
-      holesCounted: 0
-    };
-  });
-
-  const ryderMatches = [];
-
-  targetRounds.forEach((round) => {
-    const course = coursesById[round.courseId] || { holes: DEFAULT_PAR72_HOLES };
-    const holes = course.holes || DEFAULT_PAR72_HOLES;
-
-    // 1. Ryder Cup 1v1 Net Match Play (between Team 0 and Team 1)
-    if (round.format === 'ryder' && event.teams.length >= 2) {
-      const tA = event.teams[0];
-      const tB = event.teams[1];
-      const mA = teamAcc[tA.id]?.members || [];
-      const mB = teamAcc[tB.id]?.members || [];
-      const count = Math.min(mA.length, mB.length);
-      for (let m = 0; m < count; m++) {
-        const pA = mA[m];
-        const pB = mB[m];
-        let diff = 0;
-        let played = 0;
-        for (let i = 0; i < 18; i++) {
-          const gA = getHoleScoreFromMap(scoresMap, event.id, round.id, pA.playerId, holes[i].number);
-          const gB = getHoleScoreFromMap(scoresMap, event.id, round.id, pB.playerId, holes[i].number);
-          if (gA !== null && gB !== null) {
-            const nA = gA - getStrokesOnHole(pA.handicap, holes[i].si);
-            const nB = gB - getStrokesOnHole(pB.handicap, holes[i].si);
-            if (nA < nB) diff++;
-            else if (nB < nA) diff--;
-            played++;
-          }
-        }
-        let statusText = 'Scheduled';
-        let ptsA = 0;
-        let ptsB = 0;
-        if (played > 0) {
-          if (diff > 0) {
-            statusText = `${pA.name.split(' ')[0]} ${diff} UP`;
-            ptsA = 1;
-          } else if (diff < 0) {
-            statusText = `${pB.name.split(' ')[0]} ${Math.abs(diff)} UP`;
-            ptsB = 1;
-          } else {
-            statusText = 'All Square';
-            ptsA = 0.5;
-            ptsB = 0.5;
-          }
-          teamAcc[tA.id].matchPoints += ptsA;
-          teamAcc[tB.id].matchPoints += ptsB;
-          teamAcc[tA.id].holesCounted += played;
-          teamAcc[tB.id].holesCounted += played;
-        }
-        ryderMatches.push({
-          id: `${round.id}_m${m}`,
-          roundName: round.name,
-          playerA: pA,
-          playerB: pB,
-          teamA: tA,
-          teamB: tB,
-          diff,
-          played,
-          statusText
-        });
-      }
-    }
-
-    // 2. Best Ball & Aggregate Stroke/Stableford per Team
-    event.teams.forEach((t) => {
-      const members = teamAcc[t.id].members;
-      if (!members.length) return;
-
-      for (let i = 0; i < 18; i++) {
-        const hole = holes[i];
-        const netScoresOnHole = [];
-        members.forEach((m) => {
-          const g = getHoleScoreFromMap(scoresMap, event.id, round.id, m.playerId, hole.number);
-          if (g !== null) {
-            const net = g - getStrokesOnHole(m.handicap, hole.si);
-            netScoresOnHole.push(net);
-            teamAcc[t.id].netToPar += net - hole.par;
-            teamAcc[t.id].stableford += getModifiedStablefordPoints(net, hole.par);
-            teamAcc[t.id].holesCounted += 1;
-          }
-        });
-        if (netScoresOnHole.length > 0) {
-          const bestNet = Math.min(...netScoresOnHole);
-          teamAcc[t.id].bestBallToPar += bestNet - hole.par;
-        }
-      }
-    });
-  });
-
-  const singleFormat = targetRounds.length === 1 ? targetRounds[0].format : 'stroke';
-
-  const standings = Object.values(teamAcc).map((entry) => {
-    let displayValue = '–';
-    let sortKey = 0;
-    if (entry.holesCounted > 0) {
-      if (singleFormat === 'ryder') {
-        displayValue = `${entry.matchPoints} pts`;
-        sortKey = -entry.matchPoints;
-      } else if (singleFormat === 'bestball') {
-        displayValue = formatToPar(entry.bestBallToPar);
-        sortKey = entry.bestBallToPar;
-      } else if (singleFormat === 'stableford' || singleFormat === 'scramble') {
-        displayValue = `${entry.stableford > 0 ? '+' : ''}${entry.stableford} pts`;
-        sortKey = -entry.stableford;
-      } else {
-        displayValue = formatToPar(entry.netToPar);
-        sortKey = entry.netToPar;
-      }
-    } else {
-      sortKey = 9999;
-    }
-    return { ...entry, displayValue, sortKey, singleFormat };
-  });
-
-  standings.sort((a, b) => a.sortKey - b.sortKey);
-  return { standings, ryderMatches };
 }
 
 function generateJoinCode(name, year) {
@@ -1121,7 +982,7 @@ function PlayerScorecardModal({ rosterPlayer, event, round, course, scoresMap, t
 export default function App() {
   // Auth & Sync State
   const [user, setUser] = useState(null);
-  const [syncStatus, setSyncStatus] = useState('connecting'); // 'connecting' | 'live' | 'error'
+  const [syncStatus, setSyncStatus] = useState('connecting');
   const [loadingData, setLoadingData] = useState(true);
   const seedingRef = useRef(false);
 
@@ -1150,9 +1011,9 @@ export default function App() {
   const [leaderboardScope, setLeaderboardScope] = useState('overall'); // 'overall' | 'round'
   const [leaderboardMode, setLeaderboardMode] = useState('net'); // 'net' | 'gross' | 'stableford' | 'teams'
   const [activeHoleIdx, setActiveHoleIdx] = useState(0);
-  const [scorecardFilter, setScorecardFilter] = useState('myGroup'); // 'matchGroup' | 'myGroup' | 'mine' | 'all' | 'group-X' | 'cc-group-X'
+  const [scorecardFilter, setScorecardFilter] = useState('myGroup');
   const [selectedMatchGroup, setSelectedMatchGroup] = useState(null);
-  const [skinsMode, setSkinsMode] = useState('net'); // 'net' | 'gross'
+  const [skinsMode, setSkinsMode] = useState('net');
 
   // Modals & Overlays
   const [modalPlayerId, setModalPlayerId] = useState(null);
@@ -1163,7 +1024,7 @@ export default function App() {
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [toast, setToast] = useState(null);
 
-  // Commissioner Lock (optional protection for setup/pars/handicaps)
+  // Commissioner Lock
   const [commissionerUnlocked, setCommissionerUnlocked] = useState(true);
   const [pinInput, setPinInput] = useState('');
   const [showPinPrompt, setShowPinPrompt] = useState(false);
@@ -1194,7 +1055,7 @@ export default function App() {
   };
 
   // ============================================================================
-  // 1. FIREBASE AUTHENTICATION (MANDATORY RULE 3 - AUTH FIRST)
+  // 1. FIREBASE AUTHENTICATION
   // ============================================================================
   useEffect(() => {
     const initAuth = async () => {
@@ -1217,7 +1078,7 @@ export default function App() {
   }, []);
 
   // ============================================================================
-  // 2. REAL-TIME FIRESTORE LISTENERS (onSnapshot - NO COMPLEX QUERIES)
+  // 2. REAL-TIME FIRESTORE LISTENERS
   // ============================================================================
   useEffect(() => {
     if (!user) return;
@@ -1453,7 +1314,6 @@ export default function App() {
     }
   };
 
-  // Real-time Score Update (Optimistic + Concurrent-Safe Firestore Merge + Activity Ticker)
   const handleScoreChange = async (rosterPlayer, holeIdx, delta) => {
     if (!user || !activeEvent || !activeRound) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
@@ -1474,7 +1334,6 @@ export default function App() {
       nextVal = Math.max(1, Math.min(15, currentVal + delta));
     }
 
-    // Optimistic update immediately
     setOptimisticScores((prev) => ({
       ...prev,
       [docId]: { ...(prev[docId] || {}), [holeKey]: nextVal }
@@ -1494,7 +1353,6 @@ export default function App() {
         { merge: true }
       );
 
-      // Clear optimistic slot once committed
       setOptimisticScores((prev) => {
         const copy = { ...prev };
         if (copy[docId]) {
@@ -1503,7 +1361,6 @@ export default function App() {
         return copy;
       });
 
-      // Push notable live activity feed update
       const term = getScoreTerm(nextVal, hole.par);
       const actId = `act_${activeEvent.id}_${activeRound.id}_${rosterPlayer.playerId}_h${hole.number}`;
       const diff = nextVal - hole.par;
@@ -1715,7 +1572,7 @@ export default function App() {
     }
   };
 
-  // Create New Event (from scratch, template, or clone)
+  // Create New Event
   const handleCreateEvent = async (e) => {
     e.preventDefault();
     if (!user || !createEventForm.name.trim()) return;
@@ -1851,7 +1708,6 @@ export default function App() {
     setShowCreateEventModal(true);
   };
 
-  // Toggle attendance of a Master Player in the active event
   const handleTogglePlayerInEvent = async (masterPlayer) => {
     if (!activeEvent) return;
     const exists = (activeEvent.roster || []).some((r) => r.playerId === masterPlayer.id);
@@ -1933,13 +1789,57 @@ export default function App() {
   };
 
   // ============================================================================
-  // COMPUTED LEADERBOARD, TEAMS, SKINS & PAYOUTS
+  // MATCH ADAPTERS, COMPUTED LEADERBOARD, TEAM CUP (MATCH POINTS), SKINS & PAYOUTS
   // ============================================================================
+
+  const matchPlayers = useMemo(
+    () => (activeEvent?.roster || []).map((rp) => ({ ...rp, id: rp.playerId })),
+    [activeEvent]
+  );
+
+  const matchTeamA = activeEvent?.teams?.[0] || { id: 't_1', name: 'Team 1', color: '#0B3D2E' };
+  const matchTeamB = activeEvent?.teams?.[1] || { id: 't_2', name: 'Team 2', color: '#991B1B' };
+
+  const scoresByRoundId = useMemo(() => {
+    if (!activeEvent) return {};
+    const byRound = {};
+    (activeEvent.rounds || []).forEach((r) => {
+      const byPlayer = {};
+      (activeEvent.roster || []).forEach((rp) => {
+        const docId = `${activeEvent.id}__${r.id}__${rp.playerId}`;
+        const docData = effectiveScoresMap[docId];
+        if (docData) {
+          byPlayer[rp.playerId] = Array.from({ length: 18 }, (_, i) => {
+            const v = docData[`h${i + 1}`];
+            return typeof v === 'number' ? v : null;
+          });
+        }
+      });
+      byRound[r.id] = byPlayer;
+    });
+    return byRound;
+  }, [activeEvent, effectiveScoresMap]);
+
+  const holesByRoundId = useMemo(() => {
+    if (!activeEvent) return {};
+    const map = {};
+    (activeEvent.rounds || []).forEach((r) => {
+      map[r.id] = coursesById[r.courseId]?.holes || DEFAULT_PAR72_HOLES;
+    });
+    return map;
+  }, [activeEvent, coursesById]);
 
   const targetRoundsForLeaderboard = useMemo(() => {
     if (!activeEvent?.rounds?.length) return [];
     if (leaderboardScope === 'round' && activeRound) return [activeRound];
     return activeEvent.rounds.filter((r) => r.format !== 'best_ball_captains_choice');
+  }, [activeEvent, activeRound, leaderboardScope]);
+
+  // All rounds (including Captain's Choice) count toward Team Cup Match Points
+  const targetRoundsForTeamCup = useMemo(() => {
+    if (!activeEvent?.rounds?.length) return [];
+    if (leaderboardScope === 'round' && activeRound) return [activeRound];
+    return activeEvent.rounds;
   }, [activeEvent, activeRound, leaderboardScope]);
 
   const leaderboardRows = useMemo(() => {
@@ -2019,15 +1919,48 @@ export default function App() {
     leaderboardMode
   ]);
 
+  // Team Cup Standings powered strictly by Match Points
   const teamSummary = useMemo(() => {
-    if (!activeEvent) return { standings: [], ryderMatches: [] };
-    return calculateTeamStandings(
-      activeEvent,
-      targetRoundsForLeaderboard,
-      coursesById,
-      effectiveScoresMap
-    );
-  }, [activeEvent, targetRoundsForLeaderboard, coursesById, effectiveScoresMap]);
+    if (!activeEvent || activeEvent.teamMode !== 'teams' || !activeEvent.teams?.length) {
+      return { standings: [], roundBreakdowns: [], totalMatches: 0, completedMatches: 0 };
+    }
+
+    const champ = summarizeEventChampionships(targetRoundsForTeamCup, {
+      players: matchPlayers,
+      scoresByRoundId,
+      holesByRoundId,
+      fallbackHoles: DEFAULT_PAR72_HOLES
+    });
+
+    const totalMatches = champ.roundBreakdowns.reduce((sum, rb) => sum + rb.totalMatches, 0);
+    const completedMatches = champ.roundBreakdowns.reduce((sum, rb) => sum + rb.completedMatches, 0);
+
+    const standings = activeEvent.teams.map((t, idx) => {
+      const pts = idx === 0 ? champ.teamATotalPoints : idx === 1 ? champ.teamBTotalPoints : 0;
+      const members = (activeEvent.roster || []).filter((p) => p.teamId === t.id);
+      return {
+        team: t,
+        members,
+        matchPoints: pts,
+        displayValue: `${formatMatchPts(pts)} pts`,
+        roundPoints: champ.roundBreakdowns.map((rb) => ({
+          roundId: rb.roundId,
+          roundName: rb.roundName,
+          formatLabel: rb.formatLabel,
+          points: idx === 0 ? rb.teamAPoints : idx === 1 ? rb.teamBPoints : 0
+        }))
+      };
+    });
+
+    standings.sort((a, b) => b.matchPoints - a.matchPoints);
+
+    return {
+      standings,
+      roundBreakdowns: champ.roundBreakdowns,
+      totalMatches,
+      completedMatches
+    };
+  }, [activeEvent, targetRoundsForTeamCup, matchPlayers, scoresByRoundId, holesByRoundId]);
 
   const activeSkins = useMemo(() => {
     if (!activeEvent || !activeRound) {
@@ -2047,7 +1980,7 @@ export default function App() {
     [activeCourse]
   );
 
-  // Complete Payout Ledger (Main Pot + Skins + CTP + Long Drive)
+  // Complete Payout Ledger
   const payoutLedger = useMemo(() => {
     if (!activeEvent || !activeRound) {
       return { skinsPot: 0, skinValue: 0, mainPot: 0, rows: [] };
@@ -2106,56 +2039,16 @@ export default function App() {
     return { skinsPot, skinValue, mainPot, rows };
   }, [activeEvent, activeRound, activeSkins, leaderboardRows]);
 
-  // Event-specific live activity feed
   const eventActivities = useMemo(() => {
     if (!activeEvent) return [];
     return activities.filter((a) => a.eventId === activeEvent.id).slice(0, 6);
   }, [activities, activeEvent]);
 
-  // Scorecard player filter list
   const availableGroups = useMemo(() => {
     if (!activeEvent?.roster) return [];
     const set = new Set(activeEvent.roster.map((p) => p.group || 1));
     return Array.from(set).sort((a, b) => a - b);
   }, [activeEvent]);
-
-  // Adapters for per-round matches & Team/Individual championships
-  const matchPlayers = useMemo(
-    () => (activeEvent?.roster || []).map((rp) => ({ ...rp, id: rp.playerId })),
-    [activeEvent]
-  );
-
-  const matchTeamA = activeEvent?.teams?.[0] || { id: 't_1', name: 'Team 1', color: '#0B3D2E' };
-  const matchTeamB = activeEvent?.teams?.[1] || { id: 't_2', name: 'Team 2', color: '#991B1B' };
-
-  const scoresByRoundId = useMemo(() => {
-    if (!activeEvent) return {};
-    const byRound = {};
-    (activeEvent.rounds || []).forEach((r) => {
-      const byPlayer = {};
-      (activeEvent.roster || []).forEach((rp) => {
-        const docId = `${activeEvent.id}__${r.id}__${rp.playerId}`;
-        const docData = effectiveScoresMap[docId];
-        if (docData) {
-          byPlayer[rp.playerId] = Array.from({ length: 18 }, (_, i) => {
-            const v = docData[`h${i + 1}`];
-            return typeof v === 'number' ? v : null;
-          });
-        }
-      });
-      byRound[r.id] = byPlayer;
-    });
-    return byRound;
-  }, [activeEvent, effectiveScoresMap]);
-
-  const holesByRoundId = useMemo(() => {
-    if (!activeEvent) return {};
-    const map = {};
-    (activeEvent.rounds || []).forEach((r) => {
-      map[r.id] = coursesById[r.courseId]?.holes || DEFAULT_PAR72_HOLES;
-    });
-    return map;
-  }, [activeEvent, coursesById]);
 
   const handleScoreMatchGroup = (group) => {
     const ids = [];
@@ -2171,7 +2064,7 @@ export default function App() {
     setActiveTab('scorecard');
   };
 
-  // Captain's Choice: 2 combined pair scorecards per group (syncs both partners in Firestore)
+  // Captain's Choice: 2 combined pair scorecards per group
   const isCaptainsChoiceRound = activeRound?.format === 'best_ball_captains_choice';
 
   const roundPairCards = useMemo(() => {
@@ -2447,7 +2340,7 @@ export default function App() {
     lines.push('');
 
     if (activeEvent.teamMode === 'teams' && teamSummary.standings.length) {
-      lines.push('🏆 TEAM STANDINGS:');
+      lines.push('🏆 TEAM CUP STANDINGS (MATCH POINTS):');
       teamSummary.standings.forEach((ts, idx) => {
         lines.push(`${idx + 1}. ${ts.team.name}: ${ts.displayValue}`);
       });
@@ -2540,11 +2433,11 @@ export default function App() {
       )}
 
       {/* ==================================================================== */}
-      {/* TOP HEADER (EVENT-THEMED + LIVE SYNC + PLAYING AS)                   */}
+      {/* TOP HEADER                                                           */}
       {/* ==================================================================== */}
       <header className={`${theme.headerBg} text-white border-b-4 ${theme.headerBorder} sticky top-0 z-30 shadow-md`}>
         <div className="max-w-4xl mx-auto px-3 sm:px-4 py-2.5">
-          {/* Top Utility Strip: Live Sync + Playing As + Share */}
+          {/* Top Utility Strip */}
           <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10 text-[11px]">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/25 border border-white/10 font-semibold">
@@ -2565,7 +2458,6 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-1.5">
-              {/* Playing As Selector Button */}
               <button
                 onClick={() => setShowPlayingAsModal(true)}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 transition-colors font-semibold"
@@ -2619,7 +2511,6 @@ export default function App() {
               </div>
             </button>
 
-            {/* Quick Round Selector */}
             <div className="shrink-0">
               <select
                 value={activeRound.id}
@@ -2671,7 +2562,6 @@ export default function App() {
       {/* MAIN CONTENT AREA                                                    */}
       {/* ==================================================================== */}
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4">
-        {/* Prompt Banner if player hasn't selected "Playing As" yet */}
         {!playingAsPlayer && activeTab === 'scorecard' && (
           <div className="mb-4 bg-white rounded-2xl p-3.5 border-2 border-[#C8A24A]/60 shadow-xs flex items-center justify-between gap-3">
             <div className="text-xs sm:text-sm">
@@ -2709,19 +2599,19 @@ export default function App() {
               </div>
             )}
 
-            {/* Team Standings Banner (when Team Mode is enabled) */}
+            {/* Team Cup Standings Banner (MATCH POINTS) */}
             {activeEvent.teamMode === 'teams' && teamSummary.standings.length > 0 && (
               <div className="rounded-2xl overflow-hidden shadow-sm border border-stone-200 bg-white">
                 <div className={`${theme.headerBg} px-4 py-2 flex items-center justify-between`}>
                   <span className={`text-[11px] font-bold uppercase tracking-widest ${theme.accentText} flex items-center gap-1.5`}>
                     <Shield className="w-3.5 h-3.5" />
-                    Team Cup Standings ({leaderboardScope === 'overall' ? 'Overall' : activeRound.name})
+                    Team Cup Standings ({leaderboardScope === 'overall' ? 'All Rounds' : activeRound.name})
                   </span>
-                  <span className="text-[11px] text-white/75">
-                    {leaderboardScope === 'round'
-                      ? MATCH_FORMATS.find((f) => f.id === activeRound.format)?.shortLabel ||
-                        ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short
-                      : 'Cumulative Net'}
+                  <span className="text-[11px] text-white/80 font-semibold">
+                    Match Points
+                    {teamSummary.totalMatches > 0
+                      ? ` · ${teamSummary.completedMatches}/${teamSummary.totalMatches} Final`
+                      : ''}
                   </span>
                 </div>
 
@@ -2732,63 +2622,79 @@ export default function App() {
                       : 'grid-cols-2 sm:grid-cols-3'
                   } divide-x divide-y divide-stone-200`}
                 >
-                  {teamSummary.standings.map((ts, idx) => (
-                    <div
-                      key={ts.team.id}
-                      className="p-3.5 flex items-center justify-between bg-gradient-to-br from-white to-stone-50/70"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-3 h-3 rounded-full shrink-0"
-                            style={{ backgroundColor: ts.team.color }}
-                          />
-                          <span className="font-bold text-sm sm:text-base truncate text-stone-900">
-                            {ts.team.name}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-stone-500 pl-5 mt-0.5">
-                          {idx === 0 && ts.holesCounted > 0 ? 'Leading • ' : ''}
-                          {ts.members.length} players
-                        </div>
-                      </div>
+                  {teamSummary.standings.map((ts, idx) => {
+                    const isLeader =
+                      idx === 0 &&
+                      teamSummary.standings.length > 1 &&
+                      ts.matchPoints > teamSummary.standings[1].matchPoints;
+                    const isTied =
+                      teamSummary.standings.length > 1 &&
+                      teamSummary.standings[0].matchPoints === teamSummary.standings[1].matchPoints &&
+                      ts.matchPoints > 0;
+                    return (
                       <div
-                        className="text-xl sm:text-2xl font-extrabold font-serif pl-2"
-                        style={{ color: ts.team.color }}
+                        key={ts.team.id}
+                        className="p-3.5 flex items-center justify-between bg-gradient-to-br from-white to-stone-50/70"
                       >
-                        {ts.displayValue}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0"
+                              style={{ backgroundColor: ts.team.color }}
+                            />
+                            <span className="font-bold text-sm sm:text-base truncate text-stone-900">
+                              {ts.team.name}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-stone-500 pl-5 mt-0.5">
+                            {isLeader ? 'Leading • ' : isTied ? 'Tied • ' : ''}
+                            {ts.members.length} players
+                          </div>
+                        </div>
+                        <div
+                          className="text-xl sm:text-2xl font-extrabold font-serif pl-2 tabular-nums shrink-0"
+                          style={{ color: ts.team.color }}
+                        >
+                          {ts.displayValue}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
-                {/* Ryder Cup Head-to-Head Match Pills */}
-                {teamSummary.ryderMatches.length > 0 && (
-                  <div className="bg-stone-50 border-t border-stone-200 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {teamSummary.ryderMatches.map((m, i) => (
-                      <div
-                        key={m.id}
-                        className="bg-white rounded-xl px-3 py-2 border border-stone-200 flex items-center justify-between text-xs"
-                      >
-                        <span className="font-semibold text-stone-700 truncate">
-                          <span className="text-stone-400 mr-1.5">M{i + 1}</span>
-                          {m.playerA.name.split(' ')[0]} vs {m.playerB.name.split(' ')[0]}
-                        </span>
+                {/* Round-by-Round Match Points Strip */}
+                <div className="bg-stone-50 border-t border-stone-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  {teamSummary.totalMatches === 0 ? (
+                    <span className="text-stone-500">
+                      Set round pairings on the Matches tab to track Team Cup match points.
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {teamSummary.roundBreakdowns.map((rb) => (
                         <span
-                          className={`font-bold px-2 py-0.5 rounded-full text-[11px] shrink-0 ${
-                            m.diff > 0
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : m.diff < 0
-                              ? 'bg-red-100 text-red-900'
-                              : 'bg-stone-100 text-stone-600'
-                          }`}
+                          key={rb.roundId}
+                          className="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-stone-200 text-[11px]"
                         >
-                          {m.statusText}
+                          <span className="font-semibold text-stone-700">{rb.roundName}:</span>
+                          <span className="font-bold tabular-nums" style={{ color: matchTeamA.color }}>
+                            {formatMatchPts(rb.teamAPoints)}
+                          </span>
+                          <span className="text-stone-300">-</span>
+                          <span className="font-bold tabular-nums" style={{ color: matchTeamB.color }}>
+                            {formatMatchPts(rb.teamBPoints)}
+                          </span>
                         </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('matches')}
+                    className="text-xs font-bold text-[#0B3D2E] hover:underline shrink-0"
+                  >
+                    View Matches →
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2837,7 +2743,7 @@ export default function App() {
               )}
             </div>
 
-            {/* Teams Detailed Breakdown View */}
+            {/* Teams Detailed Breakdown View (MATCH POINTS) */}
             {leaderboardMode === 'teams' && activeEvent.teamMode === 'teams' ? (
               <div className="space-y-3">
                 {teamSummary.standings.map((ts, idx) => (
@@ -2845,22 +2751,29 @@ export default function App() {
                     key={ts.team.id}
                     className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs"
                   >
-                    <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
+                    <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className="w-7 h-7 rounded-full text-white text-xs font-extrabold flex items-center justify-center"
+                          className="w-7 h-7 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0"
                           style={{ backgroundColor: ts.team.color }}
                         >
                           #{idx + 1}
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-bold text-stone-900">{ts.team.name}</div>
-                          <div className="text-[11px] text-stone-500">
-                            Best Ball: {formatToPar(ts.bestBallToPar)} • Aggregate Net: {formatToPar(ts.netToPar)} • Stableford: {ts.stableford} pts
+                          <div className="text-[11px] text-stone-500 truncate">
+                            {ts.roundPoints.length > 0
+                              ? ts.roundPoints
+                                  .map((rp) => `${rp.roundName}: ${formatMatchPts(rp.points)} pts`)
+                                  .join(' • ')
+                              : 'Match Points'}
                           </div>
                         </div>
                       </div>
-                      <div className="text-xl font-extrabold font-serif" style={{ color: ts.team.color }}>
+                      <div
+                        className="text-xl font-extrabold font-serif tabular-nums shrink-0"
+                        style={{ color: ts.team.color }}
+                      >
                         {ts.displayValue}
                       </div>
                     </div>
@@ -3252,7 +3165,7 @@ export default function App() {
               </div>
             )}
 
-            {/* 18-Hole Quick-Jump Strip with Checkmarks */}
+            {/* 18-Hole Quick-Jump Strip */}
             <div className="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-xs">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {(activeCourse.holes || DEFAULT_PAR72_HOLES).map((h, idx) => {
@@ -3349,7 +3262,7 @@ export default function App() {
               </span>
             </div>
 
-            {/* Score Entry Cards: 2 Combined Pair Cards (Captain's Choice) OR 4 Individual Cards */}
+            {/* Score Entry Cards */}
             {isCaptainsChoiceRound ? (
               filteredPairCards.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-6 text-center space-y-3">
@@ -3528,7 +3441,6 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Tactile +/- Controls */}
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           onClick={() => handleScoreChange(rp, activeHoleIdx, -1)}
@@ -3987,7 +3899,6 @@ export default function App() {
             {/* SUB-TAB A: EVENTS HUB & HALL OF FAME */}
             {setupSubTab === 'events' && (
               <div className="space-y-4">
-                {/* Quick Create Templates */}
                 <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
@@ -4036,7 +3947,6 @@ export default function App() {
                   </div>
                 </section>
 
-                {/* All Events List */}
                 <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
                   <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
                     <Calendar className="w-4 h-4 text-[#C8A24A]" /> Active &amp; Upcoming Events
@@ -4083,7 +3993,6 @@ export default function App() {
                   </div>
                 </section>
 
-                {/* Hall of Fame / Past Champions */}
                 <section className="bg-white rounded-2xl border border-[#C8A24A]/50 p-4 shadow-xs space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
@@ -4144,7 +4053,6 @@ export default function App() {
             {/* SUB-TAB B: CURRENT EVENT CONFIGURATION */}
             {setupSubTab === 'eventConfig' && (
               <div className={`space-y-4 ${!commissionerUnlocked ? 'opacity-60 pointer-events-none' : ''}`}>
-                {/* Event Details */}
                 <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
                   <h2 className="font-bold text-sm text-stone-900">Event Settings</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -4199,7 +4107,6 @@ export default function App() {
                   </div>
                 </section>
 
-                {/* Rounds Configuration */}
                 <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="font-bold text-sm text-stone-900">
@@ -4285,7 +4192,6 @@ export default function App() {
                   </div>
                 </section>
 
-                {/* Teams Editor */}
                 {activeEvent.teamMode === 'teams' && (
                   <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
                     <div className="flex items-center justify-between">
@@ -4355,7 +4261,6 @@ export default function App() {
                   </section>
                 )}
 
-                {/* Event Attendance & Event-Specific Handicaps/Groups */}
                 <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
                   <div>
                     <h2 className="font-bold text-sm text-stone-900">
@@ -4685,7 +4590,7 @@ export default function App() {
       </nav>
 
       {/* ==================================================================== */}
-      {/* MODALS: PLAYING AS, EVENT SWITCHER, SHARE/JOIN, CREATE EVENT, PIN    */}
+      {/* MODALS                                                               */}
       {/* ==================================================================== */}
 
       {/* 1. Playing As Profile Modal */}
