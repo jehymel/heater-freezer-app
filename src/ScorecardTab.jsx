@@ -1,5 +1,6 @@
 // src/ScorecardTab.jsx
 // Mobile-first live score entry for both 4-player individual rounds and 2-pair Captain's Choice rounds.
+// Locks score entry on non-active rounds for players (with one-tap jump to the Active round).
 
 import React from 'react';
 import {
@@ -7,8 +8,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Lock,
   Minus,
   Plus,
+  Radio,
   Users
 } from 'lucide-react';
 import { getStrokesForHole } from './formats';
@@ -41,6 +44,10 @@ export default function ScorecardTab({
   handleClearHoleScore,
   handleFillBlankPars,
   setActiveTab,
+  canEditScores = true,
+  commissionerUnlocked = false,
+  liveRound = null,
+  onJumpToLiveRound,
   helpers
 }) {
   const {
@@ -54,8 +61,37 @@ export default function ScorecardTab({
     StrokeDots
   } = helpers;
 
+  const isRoundLive = activeRound?.status === 'live';
+
   return (
     <div className="space-y-4">
+      {/* Locked Round Banner (for players viewing Upcoming or Completed rounds) */}
+      {!canEditScores && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950">
+              <div className="font-bold">
+                {activeRound.name} is {activeRound.status === 'completed' ? 'Completed' : 'Upcoming'} (View Only)
+              </div>
+              <div className="text-amber-800 mt-0.5">
+                Score entry is only open on the Active (LIVE) round to prevent accidental edits on the wrong day.
+              </div>
+            </div>
+          </div>
+          {liveRound && liveRound.id !== activeRound.id && typeof onJumpToLiveRound === 'function' && (
+            <button
+              type="button"
+              onClick={onJumpToLiveRound}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white shrink-0`}
+            >
+              <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+              Switch to {liveRound.name} (LIVE)
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Group / Player Filter Chips */}
       {isCaptainsChoiceRound ? (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -269,21 +305,34 @@ export default function ScorecardTab({
       </div>
 
       {/* Quick Convenience Bar */}
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between px-1 gap-2">
         <button
+          disabled={!canEditScores}
           onClick={() =>
             isCaptainsChoiceRound
               ? handleFillBlankPairPars(filteredPairCards, activeHoleIdx)
               : handleFillBlankPars(filteredScorecardPlayers, activeHoleIdx)
           }
-          className={`text-xs font-bold px-3 py-1.5 rounded-lg border border-stone-300 ${theme.secondaryBg} text-stone-800 hover:opacity-90`}
+          className={`text-xs font-bold px-3 py-1.5 rounded-lg border border-stone-300 ${theme.secondaryBg} text-stone-800 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed`}
         >
           Fill Blanks with Par ({activeHole.par})
         </button>
-        <span className="text-[11px] text-stone-500 flex items-center gap-1">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-          {isCaptainsChoiceRound ? 'Team Only · 2 Pair Cards' : 'Auto-saves live'}
-        </span>
+        {!canEditScores ? (
+          <span className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
+            <Lock className="w-3.5 h-3.5" />
+            Locked (View Only)
+          </span>
+        ) : commissionerUnlocked && !isRoundLive ? (
+          <span className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Commish Override ({activeRound.status})
+          </span>
+        ) : (
+          <span className="text-[11px] text-stone-500 flex items-center gap-1">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            {isCaptainsChoiceRound ? 'Team Only · 2 Pair Cards' : 'Auto-saves live'}
+          </span>
+        )}
       </div>
 
       {/* Score Entry Cards */}
@@ -367,28 +416,31 @@ export default function ScorecardTab({
 
                   <div className="flex items-center gap-2 shrink-0">
                     <button
+                      disabled={!canEditScores}
                       onClick={() => handlePairScoreChange(pair, activeHoleIdx, -1)}
-                      className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all"
+                      className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
                       aria-label={`Decrease score for ${pair.label}`}
                     >
                       <Minus className="w-5 h-5 stroke-[2.5]" />
                     </button>
 
                     <button
+                      disabled={!canEditScores}
                       onClick={() =>
                         gross !== null
                           ? handleClearPairHoleScore(pair, activeHoleIdx)
                           : handlePairScoreChange(pair, activeHoleIdx, 0)
                       }
-                      title={gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
-                      className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50"
+                      title={!canEditScores ? 'Round locked' : gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
+                      className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:cursor-default"
                     >
                       <ScoreBadge score={gross} par={activeHole.par} size="lg" />
                     </button>
 
                     <button
+                      disabled={!canEditScores}
                       onClick={() => handlePairScoreChange(pair, activeHoleIdx, 1)}
-                      className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all`}
+                      className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
                       aria-label={`Increase score for ${pair.label}`}
                     >
                       <Plus className="w-5 h-5 stroke-[2.5]" />
@@ -467,28 +519,31 @@ export default function ScorecardTab({
 
                 <div className="flex items-center gap-2 shrink-0">
                   <button
+                    disabled={!canEditScores}
                     onClick={() => handleScoreChange(rp, activeHoleIdx, -1)}
-                    className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all"
+                    className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
                     aria-label={`Decrease score for ${rp.name}`}
                   >
                     <Minus className="w-5 h-5 stroke-[2.5]" />
                   </button>
 
                   <button
+                    disabled={!canEditScores}
                     onClick={() =>
                       gross !== null
                         ? handleClearHoleScore(rp, activeHoleIdx)
                         : handleScoreChange(rp, activeHoleIdx, 0)
                     }
-                    title={gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
-                    className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50"
+                    title={!canEditScores ? 'Round locked' : gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
+                    className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:cursor-default"
                   >
                     <ScoreBadge score={gross} par={activeHole.par} size="lg" />
                   </button>
 
                   <button
+                    disabled={!canEditScores}
                     onClick={() => handleScoreChange(rp, activeHoleIdx, 1)}
-                    className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all`}
+                    className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
                     aria-label={`Increase score for ${rp.name}`}
                   >
                     <Plus className="w-5 h-5 stroke-[2.5]" />
