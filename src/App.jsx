@@ -616,10 +616,25 @@ const handleSaveScannedCourse = async ({ name, tees, holes }) => {
       showToast('Failed to save scanned course', 'error');
     }
   };
+const handleUpdateCourseMeta = async (courseId, fields) => {
+    if (!user) return;
+    try {
+      await updateDoc(publicDoc('golf_courses', courseId), fields);
+    } catch (err) {
+      console.error('Update course meta error:', err);
+    }
+  };
+
   const handleUpdateCourseHole = async (courseObj, holeIdx, field, val) => {
     if (!user) return;
+    const parsedVal =
+      field === 'yardage'
+        ? val === '' || val === null
+          ? null
+          : Math.max(0, Math.round(Number(val) || 0))
+        : Number(val);
     const nextHoles = courseObj.holes.map((h, idx) =>
-      idx === holeIdx ? { ...h, [field]: Number(val) } : h
+      idx === holeIdx ? { ...h, [field]: parsedVal } : h
     );
     const parTotal = nextHoles.reduce((s, h) => s + h.par, 0);
     try {
@@ -1727,6 +1742,7 @@ const handleSaveScannedCourse = async ({ name, tees, holes }) => {
             editingCourseId={editingCourseId}
             setEditingCourseId={setEditingCourseId}
             handleUpdateCourseHole={handleUpdateCourseHole}
+            handleUpdateCourseMeta={handleUpdateCourseMeta}
             handleDeleteCourse={handleDeleteCourse}
             EventTypeBadge={EventTypeBadge}
           />
