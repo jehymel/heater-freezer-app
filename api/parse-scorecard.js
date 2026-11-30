@@ -1,5 +1,5 @@
 // api/parse-scorecard.js
-// Vercel Serverless Function: parses a golf scorecard photo using Gemini and returns structured JSON.
+// Vercel Serverless Function: parses a golf scorecard photo using Gemini and returns structured JSON (including per-hole yardages per tee).
 
 const MODELS_TO_TRY = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 
@@ -21,7 +21,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'No scorecard image provided.' });
     }
 
-    const prompt = `You are a golf scorecard parser. Extract the course details, all tee boxes, and the 18-hole Pars and Handicap/Stroke Indexes (SI) from this scorecard image.
+    const prompt = `You are a golf scorecard parser. Extract the course details, all tee boxes (including each hole's yardage for every tee box), and the 18-hole Pars and Handicap/Stroke Indexes (SI) from this scorecard image.
 
 Return ONLY valid JSON with this exact structure:
 {
@@ -32,7 +32,8 @@ Return ONLY valid JSON with this exact structure:
       "yardage": "6,420 yds",
       "rating": "71.2",
       "slope": "128",
-      "usesWomensCard": false
+      "usesWomensCard": false,
+      "holeYardages": [385, 512, 168, 410, 425, 190, 370, 530, 405, 395, 520, 175, 430, 360, 415, 155, 505, 410]
     }
   ],
   "mensHoles": [
@@ -47,7 +48,9 @@ Rules:
 - mensHoles MUST have exactly 18 items (holes 1 through 18) with integer par (3, 4, or 5) and integer si (1 through 18).
 - If the scorecard only has one Par row and one Handicap/SI row, put those in mensHoles and leave womensHoles as an empty array [].
 - If the scorecard has separate Ladies/Women's Par or Handicap rows, include womensHoles (18 items) and set usesWomensCard: true on women's/forward tees.
-- Include every tee box shown on the card in the tees array. If yardage, rating, or slope is missing, use an empty string "".`;
+- Include every tee box shown on the card in the tees array.
+- For each tee box, holeYardages MUST be an array of 18 integers (yardage for holes 1 through 18). If a hole's yardage is not readable or not shown, use null for that hole.
+- If total yardage, rating, or slope is missing, use an empty string "".`;
 
     let data = null;
     const errors = [];
@@ -121,18 +124,41 @@ Rules:
       return Array.from({ length: 18 }, (_, i) => byNum[i + 1] || { number: i + 1, par: 4, si: i + 1 });
     };
 
+    const normalizeHoleYardages = (arr) => {
+      if (!Array.isArray(arr)) return Array(18).fill(null);
+      return Array.from({ length: 18 }, (_, i) => {
+        const n = Number(arr[i]);
+        return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+      });
+    };
+
     const mensHoles = normalizeHoles(parsed.mensHoles);
     const womensHoles = normalizeHoles(parsed.womensHoles);
     const tees =
       Array.isArray(parsed.tees) && parsed.tees.length > 0
-        ? parsed.tees.map((t) => ({
-            name: String(t?.name || 'Member').trim(),
-            yardage: String(t?.yardage || '').trim(),
-            rating: String(t?.rating || '').trim(),
-            slope: String(t?.slope || '').trim(),
-            usesWomensCard: Boolean(t?.usesWomensCard)
-          }))
-        : [{ name: 'Standard Tees', yardage: '', rating: '', slope: '', usesWomensCard: false }];
+        ? parsed.tees.map((t) => {
+            const holeYardages = normalizeHoleYardages(t?.holeYardages);
+            const sumYds = holeYardages.reduce((s, y) => s + (y || 0), 0);
+            const fallbackYds = sumYds > 0 ? `${sumYds.toLocaleString()} yds` : '';
+            return {
+              name: String(t?.name || 'Member').trim(),
+              yardage: String(t?.yardage || fallbackYds).trim(),
+              rating: String(t?.rating || '').trim(),
+              slope: String(t?.slope || '').trim(),
+              usesWomensCard: Boolean(t?.usesWomensCard),
+              holeYardages
+            };
+          })
+        : [
+            {
+              name: 'Standard Tees',
+              yardage: '',
+              rating: '',
+              slope: '',
+              usesWomensCard: false,
+              holeYardages: Array(18).fill(null)
+            }
+          ];
 
     return res.status(200).json({
       courseName: String(parsed.courseName || '').trim(),
