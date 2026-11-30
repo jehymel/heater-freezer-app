@@ -881,9 +881,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('leaderboard'); // 'leaderboard' | 'matches' | 'scorecard' | 'setup'
   const [setupSubTab, setSetupSubTab] = useState('events'); // 'events' | 'eventConfig' | 'roster' | 'courses'
 
-  // Leaderboard & Scorecard View Controls
-  const [leaderboardScope, setLeaderboardScope] = useState('overall'); // 'overall' | 'round'
-  const [leaderboardMode, setLeaderboardMode] = useState('net'); // 'net' | 'gross' | 'stableford'
+  // Scorecard View Controls
   const [activeHoleIdx, setActiveHoleIdx] = useState(0);
   const [scorecardFilter, setScorecardFilter] = useState('myGroup');
   const [selectedMatchGroup, setSelectedMatchGroup] = useState(null);
@@ -1692,93 +1690,46 @@ export default function App() {
     });
   }, [activeEvent, matchPlayers, scoresByRoundId, holesByRoundId]);
 
-  const targetRoundsForLeaderboard = useMemo(() => {
-    if (!activeEvent?.rounds?.length) return [];
-    if (leaderboardScope === 'round' && activeRound) return [activeRound];
-    return activeEvent.rounds.filter((r) => r.format !== 'best_ball_captains_choice');
-  }, [activeEvent, activeRound, leaderboardScope]);
-
-  const leaderboardRows = useMemo(() => {
+  // Fallback overall Net standings (used only if no qualifying IND matches exist yet)
+  const fallbackNetStandings = useMemo(() => {
     if (!activeEvent?.roster?.length) return [];
-    const rows = activeEvent.roster.map((rp) => {
-      let grossTotal = 0;
-      let netTotal = 0;
-      let parThru = 0;
-      let thru = 0;
-      let stableford = 0;
-
-      targetRoundsForLeaderboard.forEach((r) => {
-        const crs = coursesById[r.courseId] || { holes: DEFAULT_PAR72_HOLES };
-        const st = calculatePlayerRoundStats(rp, activeEvent.id, r, crs, effectiveScoresMap);
-        grossTotal += st.grossTotal;
-        netTotal += st.netTotal;
-        parThru += st.parThru;
-        thru += st.thru;
-        stableford += st.stableford;
+    const nonScrambleRounds = (activeEvent.rounds || []).filter(
+      (r) => r.format !== 'best_ball_captains_choice'
+    );
+    return activeEvent.roster
+      .map((rp) => {
+        let grossTotal = 0;
+        let netTotal = 0;
+        let parThru = 0;
+        let thru = 0;
+        nonScrambleRounds.forEach((r) => {
+          const crs = coursesById[r.courseId] || { holes: DEFAULT_PAR72_HOLES };
+          const st = calculatePlayerRoundStats(rp, activeEvent.id, r, crs, effectiveScoresMap);
+          grossTotal += st.grossTotal;
+          netTotal += st.netTotal;
+          parThru += st.parThru;
+          thru += st.thru;
+        });
+        return {
+          player: rp,
+          thru,
+          grossTotal,
+          netTotal,
+          netToPar: thru > 0 ? netTotal - parThru : null
+        };
+      })
+      .sort((a, b) => {
+        if (a.thru === 0 && b.thru > 0) return 1;
+        if (b.thru === 0 && a.thru > 0) return -1;
+        if (a.thru === 0 && b.thru === 0) return a.player.name.localeCompare(b.player.name);
+        return (a.netToPar ?? 999) - (b.netToPar ?? 999);
       });
-
-      const todayStats = activeRound
-        ? calculatePlayerRoundStats(rp, activeEvent.id, activeRound, activeCourse, effectiveScoresMap)
-        : null;
-
-      return {
-        player: rp,
-        thru,
-        todayThru: todayStats?.thru || 0,
-        todayNetToPar: todayStats?.netToPar ?? null,
-        todayGrossToPar: todayStats?.grossToPar ?? null,
-        grossTotal,
-        grossToPar: thru > 0 ? grossTotal - parThru : null,
-        netTotal,
-        netToPar: thru > 0 ? netTotal - parThru : null,
-        stableford
-      };
-    });
-
-    rows.sort((a, b) => {
-      if (a.thru === 0 && b.thru > 0) return 1;
-      if (b.thru === 0 && a.thru > 0) return -1;
-      if (a.thru === 0 && b.thru === 0) return a.player.name.localeCompare(b.player.name);
-
-      if (leaderboardMode === 'stableford') return b.stableford - a.stableford;
-      if (leaderboardMode === 'gross') return (a.grossToPar ?? 999) - (b.grossToPar ?? 999);
-      return (a.netToPar ?? 999) - (b.netToPar ?? 999);
-    });
-
-    let prevVal = null;
-    let prevRank = 1;
-    return rows.map((r, idx) => {
-      const val =
-        r.thru === 0
-          ? null
-          : leaderboardMode === 'stableford'
-          ? r.stableford
-          : leaderboardMode === 'gross'
-          ? r.grossToPar
-          : r.netToPar;
-      let rank = idx + 1;
-      if (val !== null && val === prevVal) {
-        rank = prevRank;
-      } else {
-        prevRank = rank;
-        prevVal = val;
-      }
-      return { ...r, rank };
-    });
-  }, [
-    activeEvent,
-    activeRound,
-    activeCourse,
-    targetRoundsForLeaderboard,
-    coursesById,
-    effectiveScoresMap,
-    leaderboardMode
-  ]);
+  }, [activeEvent, coursesById, effectiveScoresMap]);
 
   const handleCompleteAndCrownChampion = async () => {
     if (!activeEvent) return;
     const topInd = championshipSummary.individualStandings.find((p) => p.holesPlayed > 0);
-    const fallbackTop = leaderboardRows[0];
+    const fallbackTop = fallbackNetStandings[0];
     if (!topInd && !fallbackTop) return;
 
     const winnerName = topInd ? topInd.name : fallbackTop.player.name;
@@ -2123,21 +2074,12 @@ export default function App() {
           `${idx + 1}. ${p.name} — ${formatToPar(p.netToPar)} (${p.netTotal} Net) [Thru ${p.holesPlayed}]`
         );
       });
-    } else {
-      lines.push(
-        `📊 SCORECARDS (${leaderboardScope === 'overall' ? 'OVERALL' : activeRound.name} - ${leaderboardMode.toUpperCase()}):`
-      );
-      leaderboardRows.forEach((row) => {
-        const thruStr = row.thru === 0 ? '-' : leaderboardScope === 'round' && row.thru === 18 ? 'F' : `${row.thru}`;
+    } else if (fallbackNetStandings.some((r) => r.thru > 0)) {
+      lines.push('📊 INDIVIDUAL NET STANDINGS:');
+      fallbackNetStandings.forEach((row, idx) => {
         const scoreStr =
-          row.thru === 0
-            ? '–'
-            : leaderboardMode === 'stableford'
-            ? `${row.stableford} pts`
-            : leaderboardMode === 'gross'
-            ? `${formatToPar(row.grossToPar)} (${row.grossTotal})`
-            : `${formatToPar(row.netToPar)} (${row.netTotal})`;
-        lines.push(`${row.rank}. ${row.player.name} — ${scoreStr} [Thru ${thruStr}]`);
+          row.thru === 0 ? '–' : `${formatToPar(row.netToPar)} (${row.netTotal} Net)`;
+        lines.push(`${idx + 1}. ${row.player.name} — ${scoreStr} [Thru ${row.thru || '-'}]`);
       });
     }
 
@@ -2301,7 +2243,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Desktop Navigation Tabs (4 Tabs — Skins Removed) */}
+          {/* Desktop Navigation Tabs (4 Tabs) */}
           <nav className="hidden sm:flex items-center gap-1 mt-3 pt-2 border-t border-white/10">
             {[
               { id: 'leaderboard', label: 'Board', icon: Trophy },
@@ -2350,7 +2292,7 @@ export default function App() {
         )}
 
         {/* ================================================================== */}
-        {/* TAB 1: BOARD (TEAM CUP + INDIVIDUAL CHAMPION + PLAYER SCORECARDS)  */}
+        {/* TAB 1: BOARD (TEAM CUP + INDIVIDUAL CHAMPION ONLY)                 */}
         {/* ================================================================== */}
         {activeTab === 'leaderboard' && (
           <div className="space-y-4">
@@ -2378,198 +2320,26 @@ export default function App() {
               scoresByRoundId={scoresByRoundId}
               holesByRoundId={holesByRoundId}
               fallbackHoles={DEFAULT_PAR72_HOLES}
+              onSelectPlayer={(playerId) => setModalPlayerId(playerId)}
+              activeRoundName={activeRound.name}
             />
 
-            {/* Quick Action Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className={`inline-flex rounded-xl ${theme.secondaryBg} p-1 border border-stone-200`}>
-                {[
-                  { id: 'net', label: 'Net' },
-                  { id: 'gross', label: 'Gross' },
-                  { id: 'stableford', label: 'Stableford' }
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => setLeaderboardMode(m.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      leaderboardMode === m.id
-                        ? `${theme.pillActive} shadow-sm`
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                {activeEvent.rounds.length > 1 && (
-                  <div className={`inline-flex rounded-xl ${theme.secondaryBg} p-1 border border-stone-200 text-xs`}>
-                    <button
-                      onClick={() => setLeaderboardScope('overall')}
-                      className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                        leaderboardScope === 'overall' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600'
-                      }`}
-                    >
-                      Overall
-                    </button>
-                    <button
-                      onClick={() => setLeaderboardScope('round')}
-                      className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                        leaderboardScope === 'round' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600'
-                      }`}
-                    >
-                      {activeRound.name}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Full Field Player Scorecards Table */}
-            <div className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className={`${theme.headerBg} text-white text-[11px] uppercase tracking-wider`}>
-                      <th className="py-3 pl-3 pr-1.5 w-11 text-center">Pos</th>
-                      <th className="py-3 px-2">Player</th>
-                      <th className="py-3 px-1.5 text-center w-12">Thru</th>
-                      {leaderboardScope === 'overall' && activeEvent.rounds.length > 1 && (
-                        <th className="py-3 px-1.5 text-center w-14 hidden sm:table-cell">Today</th>
-                      )}
-                      <th className="py-3 px-2 text-center w-16">
-                        {leaderboardMode === 'stableford' ? 'Pts' : 'To Par'}
-                      </th>
-                      <th className="py-3 pl-1.5 pr-3 text-right w-14">Tot</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {leaderboardRows.map((row) => {
-                      const team = (activeEvent.teams || []).find((t) => t.id === row.player.teamId);
-                      const isMe = playingAsPlayer?.playerId === row.player.playerId;
-                      const toParVal = leaderboardMode === 'gross' ? row.grossToPar : row.netToPar;
-                      const totalVal = leaderboardMode === 'gross' ? row.grossTotal : row.netTotal;
-                      const todayVal =
-                        leaderboardMode === 'gross' ? row.todayGrossToPar : row.todayNetToPar;
-
-                      return (
-                        <tr
-                          key={row.player.playerId}
-                          onClick={() => setModalPlayerId(row.player.playerId)}
-                          className={`cursor-pointer transition-colors hover:bg-stone-50 ${
-                            isMe ? 'bg-amber-50/70' : row.rank === 1 && row.thru > 0 ? 'bg-emerald-50/40' : ''
-                          }`}
-                        >
-                          <td className="py-3 pl-3 pr-1.5 text-center">
-                            <span
-                              className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-extrabold ${
-                                row.thru === 0
-                                  ? 'text-stone-400'
-                                  : row.rank === 1
-                                  ? `${theme.accentBg} ${theme.accentDarkText}`
-                                  : row.rank === 2
-                                  ? 'bg-stone-200 text-stone-800'
-                                  : row.rank === 3
-                                  ? 'bg-amber-900/15 text-amber-900'
-                                  : 'text-stone-600'
-                              }`}
-                            >
-                              {row.thru === 0 ? '–' : row.rank}
-                            </span>
-                          </td>
-                          <td className="py-3 px-2">
-                            <div className="flex items-center gap-2">
-                              {team && (
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: team.color }}
-                                  title={team.name}
-                                />
-                              )}
-                              <div className="min-w-0">
-                                <div className="font-bold text-sm sm:text-base text-stone-900 truncate flex items-center gap-1.5">
-                                  <span>{row.player.name}</span>
-                                  {isMe && (
-                                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950">
-                                      You
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] text-stone-500 flex items-center gap-1.5">
-                                  <span>HCP {row.player.handicap}</span>
-                                  {team && (
-                                    <>
-                                      <span>•</span>
-                                      <span className="truncate">{team.name}</span>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-1.5 text-center text-xs font-bold text-stone-500">
-                            {row.thru === 0
-                              ? '–'
-                              : leaderboardScope === 'round' && row.thru === 18
-                              ? 'F'
-                              : leaderboardScope === 'overall' && row.todayThru > 0 && row.todayThru < 18
-                              ? `${row.todayThru}*`
-                              : row.thru}
-                          </td>
-                          {leaderboardScope === 'overall' && activeEvent.rounds.length > 1 && (
-                            <td className="py-3 px-1.5 text-center text-xs font-semibold text-stone-600 hidden sm:table-cell">
-                              {row.todayThru > 0 ? formatToPar(todayVal) : '–'}
-                            </td>
-                          )}
-                          <td className="py-3 px-2 text-center">
-                            {row.thru === 0 ? (
-                              <span className="text-stone-400">–</span>
-                            ) : leaderboardMode === 'stableford' ? (
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded-md text-sm font-extrabold ${
-                                  row.stableford > 0
-                                    ? 'bg-emerald-100 text-emerald-900'
-                                    : row.stableford < 0
-                                    ? 'bg-red-50 text-red-700'
-                                    : 'text-stone-700'
-                                }`}
-                              >
-                                {row.stableford > 0 ? `+${row.stableford}` : row.stableford}
-                              </span>
-                            ) : (
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded-md text-sm font-extrabold ${
-                                  toParVal < 0
-                                    ? 'bg-red-700 text-white'
-                                    : toParVal === 0
-                                    ? `${theme.headerBg} text-white`
-                                    : 'text-stone-800'
-                                }`}
-                              >
-                                {formatToPar(toParVal)}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 pl-1.5 pr-3 text-right font-bold text-sm text-stone-800">
-                            {row.thru > 0 ? totalVal : '–'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="px-4 py-2.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between text-[11px] text-stone-500">
-                <span>Tap any player for 18-hole scorecard ({activeRound.name})</span>
-                <button
-                  onClick={handleCopyGroupText}
-                  className="font-bold text-stone-800 hover:underline flex items-center gap-1"
-                >
-                  <Copy className="w-3 h-3" /> Copy Recap
-                </button>
-              </div>
+            {/* Quick Actions Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl px-4 py-2.5 border border-stone-200 shadow-xs text-xs">
+              <button
+                type="button"
+                onClick={handleCopyGroupText}
+                className="font-bold text-stone-800 hover:underline inline-flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5 text-stone-500" /> Copy Standings Recap
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('matches')}
+                className="font-bold text-[#0B3D2E] hover:underline inline-flex items-center gap-1"
+              >
+                View Round Matches <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
 
             {/* Recent Activity Feed Card */}
@@ -3822,7 +3592,7 @@ export default function App() {
       </main>
 
       {/* ==================================================================== */}
-      {/* MOBILE BOTTOM NAVIGATION BAR (4 TABS — SKINS REMOVED)                */}
+      {/* MOBILE BOTTOM NAVIGATION BAR (4 TABS)                                */}
       {/* ==================================================================== */}
       <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}>
         <div className="grid grid-cols-4 h-16">
