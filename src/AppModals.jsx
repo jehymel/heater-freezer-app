@@ -339,14 +339,14 @@ export default function AppModals({
               <Lock className="w-4 h-4 text-amber-600" /> Unlock Commissioner Setup
             </h3>
             <p className="text-xs text-stone-500">
-              Enter PIN (default: <strong>{COMMISSIONER_PIN}</strong>) to edit handicaps, courses, or tournament settings.
+              Enter the commissioner PIN to edit handicaps, courses, or tournament settings.
             </p>
             <input
               type="password"
               maxLength={4}
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="1234"
+              placeholder="••••"
               className="w-full px-3 py-2 text-center text-lg tracking-widest font-mono border border-stone-300 rounded-xl"
             />
             <div className="flex gap-2">
@@ -364,7 +364,7 @@ export default function AppModals({
                     setPinInput('');
                     showToast('Commissioner Setup unlocked');
                   } else {
-                    showToast('Incorrect PIN (hint: 1234)', 'error');
+                    showToast('Incorrect PIN', 'error');
                   }
                 }}
                 className={`flex-1 py-2 rounded-xl ${theme.headerBg} text-white text-xs font-bold`}
