@@ -53,7 +53,9 @@ import {
   BookOpen,
   Hash
 } from 'lucide-react';
-
+import RoundMatches from './RoundMatches';
+import ChampionshipBoard from './ChampionshipBoard';
+import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
 // ============================================================================
 // FIREBASE INITIALIZATION (OUTSIDE COMPONENT - MANDATORY PATTERN)
 // ============================================================================
@@ -1150,6 +1152,7 @@ export default function App() {
   const [leaderboardMode, setLeaderboardMode] = useState('net'); // 'net' | 'gross' | 'stableford' | 'teams'
   const [activeHoleIdx, setActiveHoleIdx] = useState(0);
   const [scorecardFilter, setScorecardFilter] = useState('myGroup'); // 'myGroup' | 'mine' | 'all' | 'group-X'
+  const [selectedMatchGroup, setSelectedMatchGroup] = useState(null);
   const [skinsMode, setSkinsMode] = useState('net'); // 'net' | 'gross'
 
   // Modals & Overlays
@@ -2119,11 +2122,118 @@ export default function App() {
     return Array.from(set).sort((a, b) => a - b);
   }, [activeEvent]);
 
+  // Adapters for per-round matches & Team/Individual championships
+
+  const matchPlayers = useMemo(
+
+    () => (activeEvent?.roster || []).map((rp) => ({ ...rp, id: rp.playerId })),
+
+    [activeEvent]
+
+  );
+
+  const matchTeamA = activeEvent?.teams?.[0] || { id: 't_1', name: 'Team 1', color: '#0B3D2E' };
+
+  const matchTeamB = activeEvent?.teams?.[1] || { id: 't_2', name: 'Team 2', color: '#991B1B' };
+
+  const scoresByRoundId = useMemo(() => {
+
+    if (!activeEvent) return {};
+
+    const byRound = {};
+
+    (activeEvent.rounds || []).forEach((r) => {
+
+      const byPlayer = {};
+
+      (activeEvent.roster || []).forEach((rp) => {
+
+        const docId = `${activeEvent.id}__${r.id}__${rp.playerId}`;
+
+        const docData = effectiveScoresMap[docId];
+
+        if (docData) {
+
+          byPlayer[rp.playerId] = Array.from({ length: 18 }, (_, i) => {
+
+            const v = docData[`h${i + 1}`];
+
+            return typeof v === 'number' ? v : null;
+
+          });
+
+        }
+
+      });
+
+      byRound[r.id] = byPlayer;
+
+    });
+
+    return byRound;
+
+  }, [activeEvent, effectiveScoresMap]);
+
+  const holesByRoundId = useMemo(() => {
+
+    if (!activeEvent) return {};
+
+    const map = {};
+
+    (activeEvent.rounds || []).forEach((r) => {
+
+      map[r.id] = coursesById[r.courseId]?.holes || DEFAULT_PAR72_HOLES;
+
+    });
+
+    return map;
+
+  }, [activeEvent, coursesById]);
+
+  const handleScoreMatchGroup = (group) => {
+
+    const ids = [];
+
+    (group.matches || []).forEach((m) => {
+
+      [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
+
+        if (pid && !ids.includes(pid)) ids.push(pid);
+
+      });
+
+    });
+
+    if (ids.length > 0) {
+
+      setSelectedMatchGroup({ name: group.name || 'Match Group', ids });
+
+      setScorecardFilter('matchGroup');
+
+    }
+
+    setActiveTab('scorecard');
+
+  };
+
   const filteredScorecardPlayers = useMemo(() => {
     if (!activeEvent?.roster) return [];
+    if (scorecardFilter === 'matchGroup' && selectedMatchGroup?.ids?.length) {
+      return activeEvent.roster.filter((p) => selectedMatchGroup.ids.includes(p.playerId));
+    }
     if (scorecardFilter === 'mine' && playingAsPlayer) {
       return [playingAsPlayer];
     }
+    if (scorecardFilter === 'myGroup' && playingAsPlayer) {
+      return activeEvent.roster.filter((p) => (p.group || 1) === (playingAsPlayer.group || 1));
+    }
+    if (scorecardFilter.startsWith('group-')) {
+      const g = Number(scorecardFilter.replace('group-', ''));
+      return activeEvent.roster.filter((p) => (p.group || 1) === g);
+    }
+    return activeEvent.roster;
+  }, [activeEvent, scorecardFilter, playingAsPlayer, selectedMatchGroup]);
+ 
     if (scorecardFilter === 'myGroup' && playingAsPlayer) {
       return activeEvent.roster.filter((p) => (p.group || 1) === (playingAsPlayer.group || 1));
     }
@@ -2309,7 +2419,9 @@ export default function App() {
                 <span className="truncate">{activeCourse.name}</span>
                 <span>•</span>
                 <span className={`font-semibold ${theme.accentText}`}>
-                  {ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short || 'Stroke Play'}
+                  {MATCH_FORMATS.find((f) => f.id === activeRound.format)?.shortLabel ||
+                   ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short ||
+                   'Stroke Play'}
                 </span>
               </div>
             </button>
@@ -2338,6 +2450,7 @@ export default function App() {
           <nav className="hidden sm:flex items-center gap-1 mt-3 pt-2 border-t border-white/10">
             {[
               { id: 'leaderboard', label: 'Live Leaderboard', icon: Trophy },
+              { id: 'matches', label: 'Matches', icon: Shield },
               { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
               { id: 'sidegames', label: 'Side Games & Payouts', icon: Sparkles },
               { id: 'setup', label: 'Events & Setup', icon: Settings }
@@ -2752,7 +2865,60 @@ export default function App() {
             )}
           </div>
         )}
-
+       {/* ================================================================== */}
+       {/* TAB 1B: MATCHES, PAIRINGS & TEAM/INDIVIDUAL CHAMPIONSHIPS          */}
+       {/* ================================================================== */}
+       {activeTab === 'matches' && (
+<div className="space-y-5">
+<ChampionshipBoard
+             rounds={activeEvent.rounds || []}
+             teamA={matchTeamA}
+             teamB={matchTeamB}
+             players={matchPlayers}
+             scoresByRoundId={scoresByRoundId}
+             holesByRoundId={holesByRoundId}
+             fallbackHoles={DEFAULT_PAR72_HOLES}
+           />
+           {/* Quick Round Switcher Pills */}
+<div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+             {(activeEvent.rounds || []).map((r) => {
+               const isAct = r.id === activeRound.id;
+               const fmtLabel = MATCH_FORMATS.find((f) => f.id === r.format)?.shortLabel;
+               return (
+<button
+                   key={r.id}
+                   type="button"
+                   onClick={() => {
+                     setActiveRoundId(r.id);
+                     setActiveHoleIdx(0);
+                   }}
+                   className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-all ${
+                     isAct
+                       ? `${theme.headerBg} text-white border-transparent shadow-sm`
+                       : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                   }`}
+>
+                   {r.name}
+                   {fmtLabel ? ` · ${fmtLabel}` : ''}
+</button>
+               );
+             })}
+</div>
+<RoundMatches
+             round={activeRound}
+             teamA={matchTeamA}
+             teamB={matchTeamB}
+             players={matchPlayers}
+             scoresByPlayerId={scoresByRoundId[activeRound.id] || {}}
+             holes={activeCourse.holes || DEFAULT_PAR72_HOLES}
+             canEdit={commissionerUnlocked}
+             onUpdateRound={(patch) =>
+               updateActiveRoundFields(activeRound.id, (r) => ({ ...r, ...patch }))
+             }
+             onSelectGroupForScoring={handleScoreMatchGroup}
+           />
+</div>
+       )}
         {/* ================================================================== */}
         {/* TAB 2: MOBILE-FIRST LIVE SCORECARD                                 */}
         {/* ================================================================== */}
@@ -2760,6 +2926,18 @@ export default function App() {
           <div className="space-y-4">
             {/* Group / Player Filter Chips */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {selectedMatchGroup && (
+<button
+                 onClick={() => setScorecardFilter('matchGroup')}
+                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                   scorecardFilter === 'matchGroup'
+                     ? `${theme.pillActive} border-transparent`
+                     : 'bg-white text-stone-700 border-stone-200'
+                 }`}
+>
+                 {selectedMatchGroup.name} ({selectedMatchGroup.ids.length})
+</button>
+             )}
               {playingAsPlayer && (
                 <>
                   <button
@@ -4094,9 +4272,10 @@ export default function App() {
       {/* MOBILE BOTTOM NAVIGATION BAR                                         */}
       {/* ==================================================================== */}
       <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}>
-        <div className="grid grid-cols-4 h-16">
-          {[
+        <div className="grid grid-cols-5 h-16">
+         {[
             { id: 'leaderboard', label: 'Board', icon: Trophy },
+            { id: 'matches', label: 'Matches', icon: Shield },
             { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
             { id: 'sidegames', label: 'Skins', icon: Sparkles },
             { id: 'setup', label: 'Events', icon: Settings }
