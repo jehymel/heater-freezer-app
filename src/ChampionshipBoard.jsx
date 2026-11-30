@@ -102,9 +102,9 @@ export default function ChampionshipBoard({
 
       : champ.teamATotalPoints > champ.teamBTotalPoints
 
-      ? `${teamA.name} leads by${formatPts(champ.teamATotalPoints - champ.teamBTotalPoints)}`
+      ? `${teamA.name} leads by ${formatPts(champ.teamATotalPoints - champ.teamBTotalPoints)}`
 
-      : `${teamB.name} leads by${formatPts(champ.teamBTotalPoints - champ.teamATotalPoints)}`;
+      : `${teamB.name} leads by ${formatPts(champ.teamBTotalPoints - champ.teamATotalPoints)}`;
 
   const topInd = sortedIndividuals[0];
 
@@ -243,5 +243,98 @@ export default function ChampionshipBoard({
 
               className={`px-2 py-1 rounded-md font-semibold transition ${
 
-                indSortMode === 'net' ? 'bg
+                indSortMode === 'net' ? 'bg-amber-400 text-stone-950' : 'text-stone-300'
+
+              }`}
+>
+
+              Net
+</button>
+</div>
+</div>
+
+        {champ.totalQualifyingMatches === 0 ? (
+<div className="p-6 text-center text-xs text-stone-500 my-auto">
+<Award className="w-7 h-7 text-stone-300 mx-auto mb-2" />
+
+            No matches are flagged for the Individual Championship yet. Open{' '}
+<strong>Format &amp; Pairings</strong> on any round and check <strong>Indiv.</strong> on
+
+            the matches you want to count.
+</div>
+
+        ) : (
+<div className="divide-y divide-stone-100 max-h-72 overflow-y-auto">
+
+            {sortedIndividuals.map((p, idx) => {
+
+              const teamColor =
+
+                p.teamId === teamA.id
+
+                  ? teamA.color || '#065f46'
+
+                  : p.teamId === teamB.id
+
+                  ? teamB.color || '#1e3a8a'
+
+                  : '#78716c';
+
+              return (
+<div
+
+                  key={p.playerId}
+
+                  className={`px-4 py-2 flex items-center justify-between gap-2 text-xs ${
+
+                    idx === 0 && hasIndLeader ? 'bg-amber-50/70' : ''
+
+                  }`}
+>
+<div className="flex items-center gap-2.5 min-w-0">
+<span className="w-5 text-center font-bold text-stone-400 tabular-nums">
+
+                      {idx + 1}
+</span>
+<span
+
+                      className="w-2 h-2 rounded-full shrink-0"
+
+                      style={{ backgroundColor: teamColor }}
+
+                    />
+<span className="font-semibold text-stone-800 truncate">{p.name}</span>
+<span className="text-[11px] text-stone-400">
+
+                      ({p.wins}-{p.losses}-{p.halves})
+</span>
+</div>
+<div className="flex items-center gap-3 tabular-nums shrink-0">
+
+                    {p.holesPlayed > 0 && (
+<span className="text-stone-500">
+
+                        Net {formatToPar(p.netToPar)}
+</span>
+
+                    )}
+<span className="font-extrabold text-stone-900 w-10 text-right">
+
+                      {formatPts(p.points)} pt
+</span>
+</div>
+</div>
+
+              );
+
+            })}
+</div>
+
+        )}
+</div>
+</div>
+
+  );
+
+}
  
