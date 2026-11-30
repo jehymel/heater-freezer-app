@@ -49,7 +49,7 @@ function shuffleArray(list) {
 function convertGroupsForFormat(existingGroups, nextFormatId) {
   const nextFormat = getFormatById(nextFormatId);
   if (!Array.isArray(existingGroups) || existingGroups.length === 0) return [];
-  const defaultInd = nextFormat.mode === 'singles_1v1';
+  const defaultInd = Boolean(nextFormat.defaultCountsForIndividual);
 
   return existingGroups.map((group, gIdx) => {
     const allA = [];
@@ -206,7 +206,7 @@ export default function RoundMatches({
   const handleAddGroup = () => {
     const nextNum = groups.length + 1;
     const gId = `group-${Date.now()}`;
-    const defaultInd = activeFormat.mode === 'singles_1v1';
+    const defaultInd = Boolean(activeFormat.defaultCountsForIndividual);
     const emptyMatches =
       activeFormat.mode === 'singles_1v1'
         ? [
@@ -285,6 +285,7 @@ export default function RoundMatches({
   };
 
   const handleMatchIndividualChange = (groupIdx, matchIdx, checked) => {
+    if (activeFormat.allowIndividual === false) return;
     const updated = groups.map((g, gi) => {
       if (gi !== groupIdx) return g;
       const matches = (g.matches || []).map((m, mi) =>
@@ -296,6 +297,7 @@ export default function RoundMatches({
   };
 
   const handleSetAllIndividual = (checked) => {
+    if (activeFormat.allowIndividual === false) return;
     const updated = groups.map((g) => ({
       ...g,
       matches: (g.matches || []).map((m) => ({ ...m, countsForIndividual: checked })),
@@ -313,7 +315,7 @@ export default function RoundMatches({
           sideA: [],
           sideB: [],
           pointsValue: activeFormat.defaultPoints,
-          countsForIndividual: true,
+          countsForIndividual: Boolean(activeFormat.defaultCountsForIndividual),
         },
       ];
       return { ...g, matches: nextMatches };
@@ -484,7 +486,11 @@ export default function RoundMatches({
                   >
                     <div className="font-semibold">{fmt.label}</div>
                     <div className={`text-[11px] mt-0.5 ${selected ? 'text-emerald-200' : 'text-stone-500'}`}>
-                      {fmt.mode === 'singles_1v1' ? '1v1 Singles · 2 matches / group' : '2v2 Team · 1 match / group'}
+                      {fmt.mode === 'singles_1v1'
+                        ? '1v1 Singles · 2 matches / group'
+                        : fmt.isScramble
+                        ? '2v2 Team Only · 2 pair scorecards'
+                        : '2v2 Team · 1 match / group'}
                     </div>
                   </button>
                 );
@@ -518,7 +524,7 @@ export default function RoundMatches({
 
             {useNet && activeFormat.isScramble && (
               <span className="text-xs text-stone-600">
-                Captain&apos;s Choice uses USGA 35% low + 15% high team handicap.
+                Captain&apos;s Choice uses USGA 35% low + 15% high team handicap (Team Cup only).
               </span>
             )}
           </div>
@@ -546,20 +552,24 @@ export default function RoundMatches({
             >
               <Plus className="w-3.5 h-3.5" /> Add Group
             </button>
-            <button
-              type="button"
-              onClick={() => handleSetAllIndividual(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-200"
-            >
-              All Indiv. On
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetAllIndividual(false)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 text-stone-600 text-xs font-semibold hover:bg-stone-50"
-            >
-              All Indiv. Off
-            </button>
+            {activeFormat.allowIndividual !== false && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleSetAllIndividual(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-200"
+                >
+                  All Indiv. On
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetAllIndividual(false)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 text-stone-600 text-xs font-semibold hover:bg-stone-50"
+                >
+                  All Indiv. Off
+                </button>
+              </>
+            )}
           </div>
 
           {/* Warnings for Duplicate or Unassigned Golfers */}
@@ -626,15 +636,21 @@ export default function RoundMatches({
                             {isSingles ? `1v1 Match ${mIdx + 1}` : '2v2 Team Match'}
                           </span>
                           <div className="flex flex-wrap items-center gap-2">
-                            <label className="inline-flex items-center gap-1 text-stone-700 cursor-pointer bg-white px-2 py-0.5 rounded border border-stone-200">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(match.countsForIndividual)}
-                                onChange={(e) => handleMatchIndividualChange(gIdx, mIdx, e.target.checked)}
-                                className="rounded border-stone-300 text-amber-600 focus:ring-amber-500"
-                              />
-                              <span className="font-semibold">Indiv.</span>
-                            </label>
+                            {activeFormat.allowIndividual === false ? (
+                              <span className="px-2 py-0.5 rounded bg-stone-200 text-stone-600 font-semibold">
+                                Team Only
+                              </span>
+                            ) : (
+                              <label className="inline-flex items-center gap-1 text-stone-700 cursor-pointer bg-white px-2 py-0.5 rounded border border-stone-200">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(match.countsForIndividual)}
+                                  onChange={(e) => handleMatchIndividualChange(gIdx, mIdx, e.target.checked)}
+                                  className="rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                                />
+                                <span className="font-semibold">Indiv.</span>
+                              </label>
+                            )}
                             <label className="inline-flex items-center gap-1 text-stone-500">
                               <span>Pts:</span>
                               <input
