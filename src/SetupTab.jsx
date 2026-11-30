@@ -78,6 +78,7 @@ export default function SetupTab({
   handleCompleteAndCrownChampion,
   updateActiveEventDoc,
   updateActiveRoundFields,
+  handleSetActiveRound,
   handleAddRoundToEvent,
   handleAddTeamToEvent,
   handleApplyTeamPreset,
@@ -644,6 +645,45 @@ export default function SetupTab({
                       ))}
                     </select>
                     <div className="sm:col-span-2 flex items-center justify-end gap-1">
+                      {r.status === 'live' ? (
+                        <span className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider rounded bg-emerald-100 text-emerald-900 border border-emerald-300">
+                          Active
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSetActiveRound && handleSetActiveRound(r.id)}
+                          className="px-2 py-1 text-[10px] font-bold rounded bg-white border border-emerald-700 text-emerald-900 hover:bg-emerald-50 whitespace-nowrap"
+                          title="Make this the active round for live player scoring"
+                        >
+                          Set Active
+                        </button>
+                      )}
+                      <select
+                        value={r.status}
+                        onChange={(e) =>
+                          updateActiveRoundFields(r.id, (rd) => ({ ...rd, status: e.target.value }))
+                        }
+                        className="px-1 py-1 text-[11px] bg-white border border-stone-300 rounded"
+                      >
+                        <option value="upcoming">Sched</option>
+                        <option value="live">Live</option>
+                        <option value="completed">Done</option>
+                      </select>
+                      {activeEvent.rounds.length > 1 && (
+                        <button
+                          onClick={() =>
+                            updateActiveEventDoc({
+                              rounds: activeEvent.rounds.filter((rd) => rd.id !== r.id)
+                            })
+                          }
+                          className="p-1 text-stone-400 hover:text-red-700"
+                          title="Delete Round"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                       <select
                         value={r.status}
                         onChange={(e) =>
