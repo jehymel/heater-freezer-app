@@ -1,5 +1,5 @@
 // src/RoundMatches.jsx
-// Per-round format selector, foursome/pairing builder, and live match scoreboard.
+// Per-round format selector, foursome/pairing builder, Individual Championship toggles, and live match scoreboard.
 
 import React, { useMemo, useState } from 'react';
 import {
@@ -49,6 +49,7 @@ function shuffleArray(list) {
 function convertGroupsForFormat(existingGroups, nextFormatId) {
   const nextFormat = getFormatById(nextFormatId);
   if (!Array.isArray(existingGroups) || existingGroups.length === 0) return [];
+  const defaultInd = nextFormat.mode === 'singles_1v1';
 
   return existingGroups.map((group, gIdx) => {
     const allA = [];
@@ -72,6 +73,7 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
             sideA: allA[i] ? [allA[i]] : [],
             sideB: allB[i] ? [allB[i]] : [],
             pointsValue: nextFormat.defaultPoints,
+            countsForIndividual: defaultInd,
           });
         }
       }
@@ -86,6 +88,7 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
           sideA: allA.slice(0, 2),
           sideB: allB.slice(0, 2),
           pointsValue: nextFormat.defaultPoints,
+          countsForIndividual: defaultInd,
         },
       ],
     };
@@ -203,13 +206,34 @@ export default function RoundMatches({
   const handleAddGroup = () => {
     const nextNum = groups.length + 1;
     const gId = `group-${Date.now()}`;
+    const defaultInd = activeFormat.mode === 'singles_1v1';
     const emptyMatches =
       activeFormat.mode === 'singles_1v1'
         ? [
-            { id: `${gId}-m1`, sideA: [], sideB: [], pointsValue: activeFormat.defaultPoints },
-            { id: `${gId}-m2`, sideA: [], sideB: [], pointsValue: activeFormat.defaultPoints },
+            {
+              id: `${gId}-m1`,
+              sideA: [],
+              sideB: [],
+              pointsValue: activeFormat.defaultPoints,
+              countsForIndividual: defaultInd,
+            },
+            {
+              id: `${gId}-m2`,
+              sideA: [],
+              sideB: [],
+              pointsValue: activeFormat.defaultPoints,
+              countsForIndividual: defaultInd,
+            },
           ]
-        : [{ id: `${gId}-m1`, sideA: [], sideB: [], pointsValue: activeFormat.defaultPoints }];
+        : [
+            {
+              id: `${gId}-m1`,
+              sideA: [],
+              sideB: [],
+              pointsValue: activeFormat.defaultPoints,
+              countsForIndividual: defaultInd,
+            },
+          ];
 
     commitRoundPatch({
       groups: [
@@ -260,6 +284,25 @@ export default function RoundMatches({
     commitRoundPatch({ groups: updated });
   };
 
+  const handleMatchIndividualChange = (groupIdx, matchIdx, checked) => {
+    const updated = groups.map((g, gi) => {
+      if (gi !== groupIdx) return g;
+      const matches = (g.matches || []).map((m, mi) =>
+        mi === matchIdx ? { ...m, countsForIndividual: checked } : m
+      );
+      return { ...g, matches };
+    });
+    commitRoundPatch({ groups: updated });
+  };
+
+  const handleSetAllIndividual = (checked) => {
+    const updated = groups.map((g) => ({
+      ...g,
+      matches: (g.matches || []).map((m) => ({ ...m, countsForIndividual: checked })),
+    }));
+    commitRoundPatch({ groups: updated });
+  };
+
   const handleAddSinglesMatch = (groupIdx) => {
     const updated = groups.map((g, gi) => {
       if (gi !== groupIdx) return g;
@@ -270,6 +313,7 @@ export default function RoundMatches({
           sideA: [],
           sideB: [],
           pointsValue: activeFormat.defaultPoints,
+          countsForIndividual: true,
         },
       ];
       return { ...g, matches: nextMatches };
@@ -502,6 +546,20 @@ export default function RoundMatches({
             >
               <Plus className="w-3.5 h-3.5" /> Add Group
             </button>
+            <button
+              type="button"
+              onClick={() => handleSetAllIndividual(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-200"
+            >
+              All Indiv. On
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetAllIndividual(false)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 text-stone-600 text-xs font-semibold hover:bg-stone-50"
+            >
+              All Indiv. Off
+            </button>
           </div>
 
           {/* Warnings for Duplicate or Unassigned Golfers */}
@@ -561,4 +619,365 @@ export default function RoundMatches({
                     return (
                       <div
                         key={match.id || mIdx}
-                        className="rounded-lg bg-stone-50 border border-stone-2
+                        className="rounded-lg bg-stone-50 border border-stone-200/80 p-2.5 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-stone-600">
+                            {isSingles ? `1v1 Match ${mIdx + 1}` : '2v2 Team Match'}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="inline-flex items-center gap-1 text-stone-700 cursor-pointer bg-white px-2 py-0.5 rounded border border-stone-200">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(match.countsForIndividual)}
+                                onChange={(e) => handleMatchIndividualChange(gIdx, mIdx, e.target.checked)}
+                                className="rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                              />
+                              <span className="font-semibold">Indiv.</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1 text-stone-500">
+                              <span>Pts:</span>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0.5"
+                                value={match.pointsValue ?? 1}
+                                onChange={(e) => handleMatchPointsChange(gIdx, mIdx, e.target.value)}
+                                className="w-14 rounded border border-stone-300 bg-white px-1.5 py-0.5 text-xs text-center font-semibold"
+                              />
+                            </label>
+                            {isSingles && (group.matches || []).length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSinglesMatch(gIdx, mIdx)}
+                                className="text-stone-400 hover:text-red-600"
+                                title="Remove match"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {/* Side A */}
+                          <div className="space-y-1.5">
+                            <div
+                              className="text-[11px] font-bold uppercase tracking-wide"
+                              style={{ color: teamA.color || '#065f46' }}
+                            >
+                              {teamA.name}
+                            </div>
+                            {renderPlayerSelect(gIdx, mIdx, 'sideA', 0, match.sideA?.[0], teamAPlayers, teamBPlayers)}
+                            {!isSingles &&
+                              renderPlayerSelect(gIdx, mIdx, 'sideA', 1, match.sideA?.[1], teamAPlayers, teamBPlayers)}
+                          </div>
+
+                          {/* Side B */}
+                          <div className="space-y-1.5">
+                            <div
+                              className="text-[11px] font-bold uppercase tracking-wide"
+                              style={{ color: teamB.color || '#1e3a8a' }}
+                            >
+                              {teamB.name}
+                            </div>
+                            {renderPlayerSelect(gIdx, mIdx, 'sideB', 0, match.sideB?.[0], teamBPlayers, teamAPlayers)}
+                            {!isSingles &&
+                              renderPlayerSelect(gIdx, mIdx, 'sideB', 1, match.sideB?.[1], teamBPlayers, teamAPlayers)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {activeFormat.mode === 'singles_1v1' && (
+                    <button
+                      type="button"
+                      onClick={() => handleAddSinglesMatch(gIdx)}
+                      className="text-xs font-semibold text-emerald-800 hover:text-emerald-950 inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add 1v1 Match to {group.name || `Group ${gIdx + 1}`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Unassigned Players Reminder */}
+          {unassignedPlayers.length > 0 && (
+            <div className="rounded-lg bg-white border border-stone-200 px-3 py-2 text-xs text-stone-600">
+              <span className="font-semibold text-stone-700">Unassigned ({unassignedPlayers.length}): </span>
+              {unassignedPlayers.map((p) => p.name).join(', ')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* LIVE MATCHES VIEW */}
+      {summary.groups.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center space-y-3">
+          <Users className="w-8 h-8 text-stone-400 mx-auto" />
+          <div>
+            <div className="font-bold text-stone-800">No groups or pairings set for this round</div>
+            <p className="text-xs text-stone-500 mt-1">
+              Build your 4 foursomes for {activeFormat.label} to track live head-to-head scoring.
+            </p>
+          </div>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                handleAutoGenerate(false);
+                setIsEditing(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-900 text-white text-sm font-semibold hover:bg-emerald-950"
+            >
+              <Plus className="w-4 h-4" /> Set Up Round Pairings
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {summary.groups.map((group, gIdx) => (
+            <div
+              key={group.id || gIdx}
+              className="rounded-2xl border border-stone-200 bg-white shadow-xs overflow-hidden"
+            >
+              {/* Group Header */}
+              <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm text-stone-800">
+                    {group.name || `Group ${gIdx + 1}`}
+                  </span>
+                  {group.teeTime && (
+                    <span className="inline-flex items-center gap-1 text-xs text-stone-500 bg-white px-2 py-0.5 rounded-full border border-stone-200">
+                      <Clock className="w-3 h-3" /> {group.teeTime}
+                    </span>
+                  )}
+                </div>
+
+                {typeof onSelectGroupForScoring === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectGroupForScoring(group)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200"
+                  >
+                    <Flag className="w-3 h-3" /> Score Group
+                  </button>
+                )}
+              </div>
+
+              {/* Matches in Group */}
+              <div className="divide-y divide-stone-100">
+                {group.evaluatedMatches.map((res, mIdx) => {
+                  const expandKey = `${group.id || gIdx}-${res.matchId || mIdx}`;
+                  const isExpanded = Boolean(expandedMatches[expandKey]);
+
+                  const sideAScrambleHcp = activeFormat.isScramble
+                    ? getScrambleTeamHandicap(
+                        res.sideA.map((pid) => playersById[pid]?.handicap ?? playersById[pid]?.hcp ?? 0)
+                      )
+                    : null;
+                  const sideBScrambleHcp = activeFormat.isScramble
+                    ? getScrambleTeamHandicap(
+                        res.sideB.map((pid) => playersById[pid]?.handicap ?? playersById[pid]?.hcp ?? 0)
+                      )
+                    : null;
+
+                  // Replace generic "A" / "B" prefix in statusText with actual team name
+                  const displayStatus = res.statusText
+                    .replace(/^A /, `${teamA.name} `)
+                    .replace(/^B /, `${teamB.name} `);
+
+                  const badgeStyle =
+                    res.holesPlayed === 0
+                      ? { backgroundColor: '#f5f5f4', color: '#57534e' }
+                      : res.sideALead > 0
+                      ? { backgroundColor: teamA.color || '#065f46', color: '#ffffff' }
+                      : res.sideALead < 0
+                      ? { backgroundColor: teamB.color || '#1e3a8a', color: '#ffffff' }
+                      : { backgroundColor: '#fef3c7', color: '#92400e' };
+
+                  return (
+                    <div key={expandKey} className="p-3.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandMatch(expandKey)}
+                        className="w-full text-left"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1.5 flex-1 min-w-0">
+                            {/* Side A Row */}
+                            <div className="flex items-center justify-between gap-2 text-sm">
+                              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: teamA.color || '#065f46' }}
+                                />
+                                {renderSideNames(res.sideA)}
+                                {useNet && activeFormat.isScramble && res.sideA.length > 0 && (
+                                  <span className="text-[11px] text-stone-500">
+                                    (Team HCP {sideAScrambleHcp})
+                                  </span>
+                                )}
+                              </div>
+                              {activeFormat.scoring === 'stroke' && res.sideATotalNet !== null && (
+                                <span className="text-xs font-bold tabular-nums text-stone-700 shrink-0">
+                                  {res.sideATotalNet}{' '}
+                                  <span className="text-stone-500 font-medium">
+                                    ({formatToPar(res.sideAToPar)})
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Side B Row */}
+                            <div className="flex items-center justify-between gap-2 text-sm">
+                              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: teamB.color || '#1e3a8a' }}
+                                />
+                                {renderSideNames(res.sideB)}
+                                {useNet && activeFormat.isScramble && res.sideB.length > 0 && (
+                                  <span className="text-[11px] text-stone-500">
+                                    (Team HCP {sideBScrambleHcp})
+                                  </span>
+                                )}
+                              </div>
+                              {activeFormat.scoring === 'stroke' && res.sideBTotalNet !== null && (
+                                <span className="text-xs font-bold tabular-nums text-stone-700 shrink-0">
+                                  {res.sideBTotalNet}{' '}
+                                  <span className="text-stone-500 font-medium">
+                                    ({formatToPar(res.sideBToPar)})
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Status Pill, IND Badge & Thru */}
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <div className="flex items-center gap-1.5">
+                              {res.countsForIndividual && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-900 border border-amber-300"
+                                  title="Counts toward Individual Championship"
+                                >
+                                  IND
+                                </span>
+                              )}
+                              <span
+                                className="px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap"
+                                style={badgeStyle}
+                              >
+                                {displayStatus}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
+                              <span>
+                                {res.holesPlayed === 0
+                                  ? 'Not started'
+                                  : res.isComplete
+                                  ? 'Final'
+                                  : `Thru ${res.holesPlayed}`}
+                              </span>
+                              <span>·</span>
+                              <span className="font-semibold text-stone-700">
+                                {formatPoints(res.sideAPoints)} - {formatPoints(res.sideBPoints)}
+                              </span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* Expandable Hole-by-Hole Grid */}
+                      {isExpanded && (
+                        <div className="mt-3 pt-3 border-t border-stone-100 space-y-2">
+                          {[0, 9].map((startIdx) => (
+                            <div key={startIdx} className="overflow-x-auto">
+                              <table className="w-full text-center text-[11px] border-collapse">
+                                <thead>
+                                  <tr className="bg-stone-100 text-stone-600">
+                                    <th className="py-1 px-1.5 text-left font-semibold w-14">
+                                      {startIdx === 0 ? 'Front' : 'Back'}
+                                    </th>
+                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                      <th key={h.holeNumber} className="py-1 px-1 font-semibold">
+                                        {h.holeNumber}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-stone-100">
+                                  <tr className="text-stone-400">
+                                    <td className="py-1 px-1.5 text-left">Par</td>
+                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                      <td key={h.holeNumber} className="py-1 px-1">
+                                        {h.par}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                  <tr>
+                                    <td
+                                      className="py-1 px-1.5 text-left font-bold truncate max-w-[56px]"
+                                      style={{ color: teamA.color || '#065f46' }}
+                                    >
+                                      {teamA.name}
+                                    </td>
+                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                      <td
+                                        key={h.holeNumber}
+                                        className={`py-1 px-1 tabular-nums ${
+                                          h.winner === 'A'
+                                            ? 'font-bold bg-emerald-100 text-emerald-950 rounded'
+                                            : 'text-stone-700'
+                                        }`}
+                                      >
+                                        {h.sideAScore ?? '-'}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                  <tr>
+                                    <td
+                                      className="py-1 px-1.5 text-left font-bold truncate max-w-[56px]"
+                                      style={{ color: teamB.color || '#1e3a8a' }}
+                                    >
+                                      {teamB.name}
+                                    </td>
+                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                      <td
+                                        key={h.holeNumber}
+                                        className={`py-1 px-1 tabular-nums ${
+                                          h.winner === 'B'
+                                            ? 'font-bold bg-blue-100 text-blue-950 rounded'
+                                            : 'text-stone-700'
+                                        }`}
+                                      >
+                                        {h.sideBScore ?? '-'}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
