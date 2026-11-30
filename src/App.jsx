@@ -312,6 +312,13 @@ export default function App() {
     return activeEvent.rounds.find((r) => r.id === activeRoundId) || activeEvent.rounds[0];
   }, [activeEvent, activeRoundId]);
 
+  const liveRound = useMemo(() => {
+    if (!activeEvent?.rounds?.length) return null;
+    return activeEvent.rounds.find((r) => r.status === 'live') || null;
+  }, [activeEvent]);
+
+  const canEditActiveRoundScores = commissionerUnlocked || activeRound?.status === 'live';
+  
   const coursesById = useMemo(() => {
     const map = {};
     courses.forEach((c) => {
@@ -400,6 +407,10 @@ export default function App() {
   };
 
   const handleScoreChange = async (rosterPlayer, holeIdx, delta) => {
+    if (!canEditActiveRoundScores) {
+      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const docId = `${activeEvent.id}__${activeRound.id}__${rosterPlayer.playerId}`;
@@ -470,6 +481,10 @@ export default function App() {
   };
 
   const handleClearHoleScore = async (rosterPlayer, holeIdx) => {
+    if (!canEditActiveRoundScores) {
+      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const docId = `${activeEvent.id}__${activeRound.id}__${rosterPlayer.playerId}`;
@@ -498,6 +513,10 @@ export default function App() {
   };
 
   const handleFillBlankPars = async (playersToFill, holeIdx) => {
+    if (!canEditActiveRoundScores) {
+      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
@@ -557,6 +576,22 @@ export default function App() {
     if (!activeEvent) return;
     const nextRounds = activeEvent.rounds.map((r) => (r.id === roundId ? updater(r) : r));
     await updateActiveEventDoc({ rounds: nextRounds });
+  };
+
+  const handleSetActiveRound = async (roundId) => {
+    if (!activeEvent) return;
+    const targetIdx = activeEvent.rounds.findIndex((r) => r.id === roundId);
+    if (targetIdx === -1) return;
+    const nextRounds = activeEvent.rounds.map((r, idx) => {
+      if (r.id === roundId) return { ...r, status: 'live' };
+      if (r.status === 'live') {
+        return { ...r, status: idx < targetIdx ? 'completed' : 'upcoming' };
+      }
+      return r;
+    });
+    await updateActiveEventDoc({ rounds: nextRounds });
+    setActiveRoundId(roundId);
+    showToast(`${activeEvent.rounds[targetIdx].name} is now Active (LIVE)`);
   };
 
   const handleAddMasterPlayer = async (e) => {
@@ -1192,6 +1227,10 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
   };
 
   const handlePairScoreChange = async (pair, holeIdx, delta) => {
+    if (!canEditActiveRoundScores) {
+      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound || !pair?.playerIds?.length) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
@@ -1267,6 +1306,10 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
   };
 
   const handleClearPairHoleScore = async (pair, holeIdx) => {
+    if (!canEditActiveRoundScores) {
+      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound || !pair?.playerIds?.length) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
@@ -1303,6 +1346,10 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
   };
 
   const handleFillBlankPairPars = async (pairsToFill, holeIdx) => {
+    if (!canEditActiveRoundScores) {
+      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
@@ -1730,6 +1777,15 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
         {/* TAB 3: SCORECARD */}
         {activeTab === 'scorecard' && (
           <ScorecardTab
+            canEditScores={canEditActiveRoundScores}
+            commissionerUnlocked={commissionerUnlocked}
+            liveRound={liveRound}
+            onJumpToLiveRound={() => {
+              if (liveRound) {
+                setActiveRoundId(liveRound.id);
+                setActiveHoleIdx(0);
+              }
+            }}
             theme={theme}
             activeEvent={activeEvent}
             activeRound={activeRound}
@@ -1763,6 +1819,7 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
         {/* TAB 4: EVENTS & SETUP */}
         {activeTab === 'setup' && (
           <SetupTab
+            handleSetActiveRound={handleSetActiveRound}
             theme={theme}
             commissionerUnlocked={commissionerUnlocked}
             setCommissionerUnlocked={setCommissionerUnlocked}
