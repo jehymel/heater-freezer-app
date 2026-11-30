@@ -1,7 +1,7 @@
 // api/parse-scorecard.js
 // Vercel Serverless Function: parses a golf scorecard photo using Gemini and returns structured JSON.
 
-const MODELS_TO_TRY = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const MODELS_TO_TRY = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-2.5-flash'];
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -50,7 +50,7 @@ Rules:
 - Include every tee box shown on the card in the tees array. If yardage, rating, or slope is missing, use an empty string "".`;
 
     let data = null;
-    let lastErrorMessage = 'AI vision service failed to read the scorecard.';
+    const errors = [];
 
     for (const model of MODELS_TO_TRY) {
       const geminiRes = await fetch(
@@ -89,14 +89,14 @@ Rules:
       console.error(`Gemini API error (${model}):`, errText);
       try {
         const errJson = JSON.parse(errText);
-        lastErrorMessage = `Gemini (${model}): ${errJson?.error?.message || geminiRes.status}`;
+        errors.push(`${model}: ${errJson?.error?.message || geminiRes.status}`);
       } catch {
-        lastErrorMessage = `Gemini (${model}) HTTP ${geminiRes.status}`;
+        errors.push(`${model}: HTTP ${geminiRes.status}`);
       }
     }
 
     if (!data) {
-      return res.status(502).json({ error: lastErrorMessage });
+      return res.status(502).json({ error: errors.join(' | ') });
     }
 
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
