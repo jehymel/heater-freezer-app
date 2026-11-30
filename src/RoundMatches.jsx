@@ -1,5 +1,5 @@
 // src/RoundMatches.jsx
-// Per-round format selector, foursome/pairing builder, Individual Championship toggles, and live match scoreboard.
+// Per-round format selector, multi-team foursome/pairing builder, Individual Championship toggles, and live match scoreboard.
 
 import React, { useMemo, useState } from 'react';
 import {
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import {
   ROUND_FORMATS,
-  createDefaultGroups,
+  createDefaultGroupsForTeams,
   getFormatById,
   getScrambleTeamHandicap,
   summarizeRound,
@@ -36,15 +36,6 @@ function formatPoints(pts) {
   return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }
 
-function shuffleArray(list) {
-  const arr = [...list];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
 // Preserves existing foursomes when switching between 2v2 and 1v1 formats.
 function convertGroupsForFormat(existingGroups, nextFormatId) {
   const nextFormat = getFormatById(nextFormatId);
@@ -54,7 +45,11 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
   return existingGroups.map((group, gIdx) => {
     const allA = [];
     const allB = [];
+    let sideATeamId = '';
+    let sideBTeamId = '';
     (group.matches || []).forEach((m) => {
+      if (!sideATeamId && m.sideATeamId) sideATeamId = m.sideATeamId;
+      if (!sideBTeamId && m.sideBTeamId) sideBTeamId = m.sideBTeamId;
       (m.sideA || []).forEach((id) => {
         if (id && !allA.includes(id)) allA.push(id);
       });
@@ -72,6 +67,8 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
             id: `${group.id || `g${gIdx + 1}`}-m${i + 1}`,
             sideA: allA[i] ? [allA[i]] : [],
             sideB: allB[i] ? [allB[i]] : [],
+            sideATeamId,
+            sideBTeamId,
             pointsValue: nextFormat.defaultPoints,
             countsForIndividual: defaultInd,
           });
@@ -87,6 +84,8 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
           id: `${group.id || `g${gIdx + 1}`}-m1`,
           sideA: allA.slice(0, 2),
           sideB: allB.slice(0, 2),
+          sideATeamId,
+          sideBTeamId,
           pointsValue: nextFormat.defaultPoints,
           countsForIndividual: defaultInd,
         },
@@ -97,6 +96,7 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
 
 export default function RoundMatches({
   round,
+  teams = [],
   teamA = { id: 'teamA', name: 'Team A', color: '#065f46' },
   teamB = { id: 'teamB', name: 'Team B', color: '#1e3a8a' },
   players = [],
@@ -115,6 +115,21 @@ export default function RoundMatches({
   const strokesOffLowMan = Boolean(round?.strokesOffLowMan);
   const groups = Array.isArray(round?.groups) ? round.groups : [];
 
+  const effectiveTeams = useMemo(
+    () => (Array.isArray(teams) && teams.length > 0 ? teams : [teamA, teamB]),
+    [teams, teamA, teamB]
+  );
+
+  const isMultiTeam = effectiveTeams.length > 2;
+
+  const teamsById = useMemo(() => {
+    const map = {};
+    effectiveTeams.forEach((t) => {
+      if (t?.id) map[t.id] = t;
+    });
+    return map;
+  }, [effectiveTeams]);
+
   const playersById = useMemo(() => {
     const map = {};
     players.forEach((p) => {
@@ -127,7 +142,6 @@ export default function RoundMatches({
     const aList = players.filter((p) => (p.teamId ?? p.team) === teamA.id);
     const bList = players.filter((p) => (p.teamId ?? p.team) === teamB.id);
 
-    // Fallback if players don't have explicit team IDs matching teamA/teamB
     if (aList.length === 0 && bList.length === 0 && players.length > 0) {
       const mid = Math.ceil(players.length / 2);
       return {
@@ -152,7 +166,6 @@ export default function RoundMatches({
     [round, activeFormatId, groups, strokesOffLowMan, playersById, scoresByPlayerId, holes, useNet]
   );
 
-  // Track duplicate or unassigned players for editing guardrails
   const { duplicateIds, unassignedPlayers } = useMemo(() => {
     const counts = {};
     groups.forEach((g) => {
@@ -169,6 +182,15 @@ export default function RoundMatches({
     return { duplicateIds: dupes, unassignedPlayers: unassigned };
   }, [groups, players]);
 
+  const resolveSideTeam = (sideIds, explicitTeamId, fallbackTeam) => {
+    if (explicitTeamId && teamsById[explicitTeamId]) return teamsById[explicitTeamId];
+    for (const pid of sideIds || []) {
+      const tId = playersById[pid]?.teamId ?? playersById[pid]?.team;
+      if (tId && teamsById[tId]) return teamsById[tId];
+    }
+    return fallbackTeam;
+  };
+
   const commitRoundPatch = (patch) => {
     if (typeof onUpdateRound !== 'function') return;
     onUpdateRound({
@@ -184,22 +206,12 @@ export default function RoundMatches({
     const nextGroups =
       groups.length > 0
         ? convertGroupsForFormat(groups, nextFormatId)
-        : createDefaultGroups(
-            teamAPlayers.map((p) => p.id),
-            teamBPlayers.map((p) => p.id),
-            nextFormatId
-          );
+        : createDefaultGroupsForTeams(effectiveTeams, players, nextFormatId, false);
     commitRoundPatch({ format: nextFormatId, groups: nextGroups });
   };
 
   const handleAutoGenerate = (shuffle = false) => {
-    const aIds = teamAPlayers.map((p) => p.id);
-    const bIds = teamBPlayers.map((p) => p.id);
-    const nextGroups = createDefaultGroups(
-      shuffle ? shuffleArray(aIds) : aIds,
-      shuffle ? shuffleArray(bIds) : bIds,
-      activeFormatId
-    );
+    const nextGroups = createDefaultGroupsForTeams(effectiveTeams, players, activeFormatId, shuffle);
     commitRoundPatch({ groups: nextGroups });
   };
 
@@ -256,15 +268,20 @@ export default function RoundMatches({
 
   const handleMatchPlayerChange = (groupIdx, matchIdx, sideKey, slotIdx, playerId) => {
     const slots = activeFormat.mode === 'singles_1v1' ? 1 : 2;
+    const teamKey = sideKey === 'sideA' ? 'sideATeamId' : 'sideBTeamId';
     const updated = groups.map((g, gi) => {
       if (gi !== groupIdx) return g;
       const matches = (g.matches || []).map((m, mi) => {
         if (mi !== matchIdx) return m;
         const nextSide = Array.from({ length: slots }, (_, idx) => (m[sideKey] || [])[idx] || '');
         nextSide[slotIdx] = playerId;
+        const cleanedSide = nextSide.filter(Boolean);
+        const inferredTeamId =
+          cleanedSide.map((id) => playersById[id]?.teamId ?? playersById[id]?.team).find(Boolean) || '';
         return {
           ...m,
-          [sideKey]: nextSide.filter(Boolean),
+          [sideKey]: cleanedSide,
+          [teamKey]: inferredTeamId,
         };
       });
       return { ...g, matches };
@@ -356,6 +373,34 @@ export default function RoundMatches({
 
   const renderPlayerSelect = (groupIdx, matchIdx, sideKey, slotIdx, currentVal, primaryList, fallbackList) => {
     const isDuplicate = currentVal && duplicateIds.has(currentVal);
+
+    if (isMultiTeam) {
+      return (
+        <select
+          value={currentVal || ''}
+          onChange={(e) => handleMatchPlayerChange(groupIdx, matchIdx, sideKey, slotIdx, e.target.value)}
+          className={`w-full rounded-lg border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700 ${
+            isDuplicate ? 'border-amber-500 bg-amber-50' : 'border-stone-300'
+          }`}
+        >
+          <option value="">-- Select golfer --</option>
+          {effectiveTeams.map((t) => {
+            const members = players.filter((p) => (p.teamId ?? p.team) === t.id);
+            if (members.length === 0) return null;
+            return (
+              <optgroup key={t.id} label={t.name}>
+                {members.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.handicap ?? p.hcp ?? 0})
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+        </select>
+      );
+    }
+
     return (
       <select
         value={currentVal || ''}
@@ -428,38 +473,66 @@ export default function RoundMatches({
         </div>
 
         {/* Team Points Strip */}
-        <div className="grid grid-cols-3 items-center px-4 py-3 bg-stone-50 border-b border-stone-200">
-          <div className="text-left">
-            <div className="text-xs font-semibold uppercase tracking-wide text-stone-500 truncate">
-              {teamA.name}
+        {isMultiTeam ? (
+          <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {effectiveTeams.map((t) => {
+                const pts = summary.pointsByTeamId?.[t.id] || 0;
+                return (
+                  <span
+                    key={t.id}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white border border-stone-200 font-semibold"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: t.color || '#065f46' }}
+                    />
+                    <span className="text-stone-700">{t.name}:</span>
+                    <span className="font-extrabold tabular-nums" style={{ color: t.color || '#065f46' }}>
+                      {formatPoints(pts)}
+                    </span>
+                  </span>
+                );
+              })}
             </div>
-            <div
-              className="text-2xl font-extrabold tabular-nums"
-              style={{ color: teamA.color || '#065f46' }}
-            >
-              {formatPoints(summary.teamAPoints)}
-            </div>
-          </div>
-
-          <div className="text-center">
-            <div className="text-[11px] font-medium text-stone-500">Round Points</div>
-            <div className="text-xs font-semibold text-stone-700 mt-0.5">
+            <span className="text-[11px] font-semibold text-stone-500 shrink-0">
               {summary.completedMatches} / {summary.totalMatches} Final
-            </div>
+            </span>
           </div>
+        ) : (
+          <div className="grid grid-cols-3 items-center px-4 py-3 bg-stone-50 border-b border-stone-200">
+            <div className="text-left">
+              <div className="text-xs font-semibold uppercase tracking-wide text-stone-500 truncate">
+                {teamA.name}
+              </div>
+              <div
+                className="text-2xl font-extrabold tabular-nums"
+                style={{ color: teamA.color || '#065f46' }}
+              >
+                {formatPoints(summary.teamAPoints)}
+              </div>
+            </div>
 
-          <div className="text-right">
-            <div className="text-xs font-semibold uppercase tracking-wide text-stone-500 truncate">
-              {teamB.name}
+            <div className="text-center">
+              <div className="text-[11px] font-medium text-stone-500">Round Points</div>
+              <div className="text-xs font-semibold text-stone-700 mt-0.5">
+                {summary.completedMatches} / {summary.totalMatches} Final
+              </div>
             </div>
-            <div
-              className="text-2xl font-extrabold tabular-nums"
-              style={{ color: teamB.color || '#1e3a8a' }}
-            >
-              {formatPoints(summary.teamBPoints)}
+
+            <div className="text-right">
+              <div className="text-xs font-semibold uppercase tracking-wide text-stone-500 truncate">
+                {teamB.name}
+              </div>
+              <div
+                className="text-2xl font-extrabold tabular-nums"
+                style={{ color: teamB.color || '#1e3a8a' }}
+              >
+                {formatPoints(summary.teamBPoints)}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* EDIT MODE: Format Selector & Foursome Pairing Builder */}
@@ -572,7 +645,6 @@ export default function RoundMatches({
             )}
           </div>
 
-          {/* Warnings for Duplicate or Unassigned Golfers */}
           {duplicateIds.size > 0 && (
             <div className="flex items-start gap-2 rounded-lg bg-amber-100 border border-amber-300 px-3 py-2 text-xs text-amber-900">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -626,6 +698,8 @@ export default function RoundMatches({
                 <div className="space-y-2.5">
                   {(group.matches || []).map((match, mIdx) => {
                     const isSingles = activeFormat.mode === 'singles_1v1';
+                    const sideATeam = resolveSideTeam(match.sideA, match.sideATeamId, teamA);
+                    const sideBTeam = resolveSideTeam(match.sideB, match.sideBTeamId, teamB);
                     return (
                       <div
                         key={match.id || mIdx}
@@ -676,26 +750,24 @@ export default function RoundMatches({
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {/* Side A */}
                           <div className="space-y-1.5">
                             <div
                               className="text-[11px] font-bold uppercase tracking-wide"
-                              style={{ color: teamA.color || '#065f46' }}
+                              style={{ color: sideATeam.color || '#065f46' }}
                             >
-                              {teamA.name}
+                              {isMultiTeam ? sideATeam.name || 'Side A' : teamA.name}
                             </div>
                             {renderPlayerSelect(gIdx, mIdx, 'sideA', 0, match.sideA?.[0], teamAPlayers, teamBPlayers)}
                             {!isSingles &&
                               renderPlayerSelect(gIdx, mIdx, 'sideA', 1, match.sideA?.[1], teamAPlayers, teamBPlayers)}
                           </div>
 
-                          {/* Side B */}
                           <div className="space-y-1.5">
                             <div
                               className="text-[11px] font-bold uppercase tracking-wide"
-                              style={{ color: teamB.color || '#1e3a8a' }}
+                              style={{ color: sideBTeam.color || '#1e3a8a' }}
                             >
-                              {teamB.name}
+                              {isMultiTeam ? sideBTeam.name || 'Side B' : teamB.name}
                             </div>
                             {renderPlayerSelect(gIdx, mIdx, 'sideB', 0, match.sideB?.[0], teamBPlayers, teamAPlayers)}
                             {!isSingles &&
@@ -720,7 +792,6 @@ export default function RoundMatches({
             ))}
           </div>
 
-          {/* Unassigned Players Reminder */}
           {unassignedPlayers.length > 0 && (
             <div className="rounded-lg bg-white border border-stone-200 px-3 py-2 text-xs text-stone-600">
               <span className="font-semibold text-stone-700">Unassigned ({unassignedPlayers.length}): </span>
@@ -737,7 +808,7 @@ export default function RoundMatches({
           <div>
             <div className="font-bold text-stone-800">No groups or pairings set for this round</div>
             <p className="text-xs text-stone-500 mt-1">
-              Build your 4 foursomes for {activeFormat.label} to track live head-to-head scoring.
+              Build your foursomes for {activeFormat.label} to track live head-to-head scoring.
             </p>
           </div>
           {canEdit && (
@@ -760,7 +831,6 @@ export default function RoundMatches({
               key={group.id || gIdx}
               className="rounded-2xl border border-stone-200 bg-white shadow-xs overflow-hidden"
             >
-              {/* Group Header */}
               <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-sm text-stone-800">
@@ -784,11 +854,13 @@ export default function RoundMatches({
                 )}
               </div>
 
-              {/* Matches in Group */}
               <div className="divide-y divide-stone-100">
                 {group.evaluatedMatches.map((res, mIdx) => {
                   const expandKey = `${group.id || gIdx}-${res.matchId || mIdx}`;
                   const isExpanded = Boolean(expandedMatches[expandKey]);
+
+                  const sideATeam = resolveSideTeam(res.sideA, res.sideATeamId, teamA);
+                  const sideBTeam = resolveSideTeam(res.sideB, res.sideBTeamId, teamB);
 
                   const sideAScrambleHcp = activeFormat.isScramble
                     ? getScrambleTeamHandicap(
@@ -801,18 +873,17 @@ export default function RoundMatches({
                       )
                     : null;
 
-                  // Replace generic "A" / "B" prefix in statusText with actual team name
                   const displayStatus = res.statusText
-                    .replace(/^A /, `${teamA.name} `)
-                    .replace(/^B /, `${teamB.name} `);
+                    .replace(/^A /, `${sideATeam.name} `)
+                    .replace(/^B /, `${sideBTeam.name} `);
 
                   const badgeStyle =
                     res.holesPlayed === 0
                       ? { backgroundColor: '#f5f5f4', color: '#57534e' }
                       : res.sideALead > 0
-                      ? { backgroundColor: teamA.color || '#065f46', color: '#ffffff' }
+                      ? { backgroundColor: sideATeam.color || '#065f46', color: '#ffffff' }
                       : res.sideALead < 0
-                      ? { backgroundColor: teamB.color || '#1e3a8a', color: '#ffffff' }
+                      ? { backgroundColor: sideBTeam.color || '#1e3a8a', color: '#ffffff' }
                       : { backgroundColor: '#fef3c7', color: '#92400e' };
 
                   return (
@@ -824,12 +895,11 @@ export default function RoundMatches({
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="space-y-1.5 flex-1 min-w-0">
-                            {/* Side A Row */}
                             <div className="flex items-center justify-between gap-2 text-sm">
                               <div className="flex items-center gap-2 min-w-0 flex-wrap">
                                 <span
                                   className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: teamA.color || '#065f46' }}
+                                  style={{ backgroundColor: sideATeam.color || '#065f46' }}
                                 />
                                 {renderSideNames(res.sideA)}
                                 {useNet && activeFormat.isScramble && res.sideA.length > 0 && (
@@ -848,12 +918,11 @@ export default function RoundMatches({
                               )}
                             </div>
 
-                            {/* Side B Row */}
                             <div className="flex items-center justify-between gap-2 text-sm">
                               <div className="flex items-center gap-2 min-w-0 flex-wrap">
                                 <span
                                   className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: teamB.color || '#1e3a8a' }}
+                                  style={{ backgroundColor: sideBTeam.color || '#1e3a8a' }}
                                 />
                                 {renderSideNames(res.sideB)}
                                 {useNet && activeFormat.isScramble && res.sideB.length > 0 && (
@@ -873,7 +942,6 @@ export default function RoundMatches({
                             </div>
                           </div>
 
-                          {/* Status Pill, IND Badge & Thru */}
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             <div className="flex items-center gap-1.5">
                               {res.countsForIndividual && (
@@ -913,7 +981,6 @@ export default function RoundMatches({
                         </div>
                       </button>
 
-                      {/* Expandable Hole-by-Hole Grid */}
                       {isExpanded && (
                         <div className="mt-3 pt-3 border-t border-stone-100 space-y-2">
                           {[0, 9].map((startIdx) => (
@@ -943,9 +1010,9 @@ export default function RoundMatches({
                                   <tr>
                                     <td
                                       className="py-1 px-1.5 text-left font-bold truncate max-w-[56px]"
-                                      style={{ color: teamA.color || '#065f46' }}
+                                      style={{ color: sideATeam.color || '#065f46' }}
                                     >
-                                      {teamA.name}
+                                      {sideATeam.name}
                                     </td>
                                     {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
                                       <td
@@ -963,9 +1030,9 @@ export default function RoundMatches({
                                   <tr>
                                     <td
                                       className="py-1 px-1.5 text-left font-bold truncate max-w-[56px]"
-                                      style={{ color: teamB.color || '#1e3a8a' }}
+                                      style={{ color: sideBTeam.color || '#1e3a8a' }}
                                     >
-                                      {teamB.name}
+                                      {sideBTeam.name}
                                     </td>
                                     {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
                                       <td
