@@ -24,6 +24,8 @@ export default function ChampionshipBoard({
   scoresByRoundId = {},
   holesByRoundId = {},
   fallbackHoles = [],
+  onSelectPlayer,
+  activeRoundName = '',
 }) {
   const [indViewMode, setIndViewMode] = useState('net'); // 'net' | 'gross'
 
@@ -54,7 +56,7 @@ export default function ChampionshipBoard({
     const scoreFor = (p) =>
       p.holesPlayed === 0 ? null : indViewMode === 'gross' ? p.grossToPar : p.netToPar;
 
-    return list.map((p, idx) => {
+    return list.map((p) => {
       const val = scoreFor(p);
       if (val === null) return { ...p, rankLabel: '–', rankNum: 999 };
       const firstIdx = list.findIndex((x) => scoreFor(x) === val);
@@ -98,7 +100,7 @@ export default function ChampionshipBoard({
       : 'Low Net · No Qualifying Rounds';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
       {/* TEAM CUP CHAMPIONSHIP (ALL ROUNDS) */}
       <div className="rounded-2xl border border-emerald-900/15 bg-white shadow-sm overflow-hidden">
         <div className="bg-emerald-950 text-stone-50 px-4 py-3 flex items-center justify-between">
@@ -146,7 +148,7 @@ export default function ChampionshipBoard({
           {champ.roundBreakdowns.map((rb) => (
             <div
               key={rb.roundId}
-              className="px-4 py-2 flex items-center justify-between text-xs gap-2"
+              className="px-4 py-2.5 flex items-center justify-between text-xs gap-2"
             >
               <div className="min-w-0">
                 <span className="font-semibold text-stone-800">{rb.roundName}</span>
@@ -209,63 +211,72 @@ export default function ChampionshipBoard({
             the matches you want to count toward Low Net.
           </div>
         ) : (
-          <div className="divide-y divide-stone-100 max-h-72 overflow-y-auto">
-            {rankedIndividuals.map((p) => {
-              const teamColor =
-                p.teamId === teamA.id
-                  ? teamA.color || '#065f46'
-                  : p.teamId === teamB.id
-                  ? teamB.color || '#1e3a8a'
-                  : '#78716c';
-              const toPar = indViewMode === 'gross' ? p.grossToPar : p.netToPar;
-              const total = indViewMode === 'gross' ? p.grossTotal : p.netTotal;
+          <>
+            <div className="divide-y divide-stone-100">
+              {rankedIndividuals.map((p) => {
+                const teamColor =
+                  p.teamId === teamA.id
+                    ? teamA.color || '#065f46'
+                    : p.teamId === teamB.id
+                    ? teamB.color || '#1e3a8a'
+                    : '#78716c';
+                const toPar = indViewMode === 'gross' ? p.grossToPar : p.netToPar;
+                const total = indViewMode === 'gross' ? p.grossTotal : p.netTotal;
 
-              return (
-                <div
-                  key={p.playerId}
-                  className={`px-4 py-2 flex items-center justify-between gap-2 text-xs ${
-                    p.rankNum === 1 && hasIndLeader ? 'bg-amber-50/70' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-6 text-center font-bold text-stone-400 tabular-nums">
-                      {p.rankLabel}
-                    </span>
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: teamColor }}
-                    />
-                    <span className="font-semibold text-stone-800 truncate">{p.name}</span>
-                    <span className="text-[11px] text-stone-400 shrink-0">
-                      ({p.handicap})
-                    </span>
-                  </div>
+                return (
+                  <button
+                    key={p.playerId}
+                    type="button"
+                    onClick={() => onSelectPlayer && onSelectPlayer(p.playerId)}
+                    className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-2 text-xs transition-colors ${
+                      onSelectPlayer ? 'cursor-pointer hover:bg-stone-50' : 'cursor-default'
+                    } ${p.rankNum === 1 && hasIndLeader ? 'bg-amber-50/70' : ''}`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 text-center font-bold text-stone-400 tabular-nums">
+                        {p.rankLabel}
+                      </span>
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: teamColor }}
+                      />
+                      <span className="font-semibold text-stone-800 truncate">{p.name}</span>
+                      <span className="text-[11px] text-stone-400 shrink-0">
+                        ({p.handicap})
+                      </span>
+                    </div>
 
-                  <div className="flex items-center gap-3 tabular-nums shrink-0">
-                    <span className="text-[11px] text-stone-400">
-                      {p.holesPlayed > 0 ? `Thru ${p.holesPlayed}` : '–'}
-                    </span>
-                    <span className="text-stone-600 font-semibold w-8 text-right">
-                      {p.holesPlayed > 0 ? total : '–'}
-                    </span>
-                    <span
-                      className={`font-extrabold px-2 py-0.5 rounded-md min-w-[42px] text-center ${
-                        p.holesPlayed === 0
-                          ? 'text-stone-400'
-                          : toPar < 0
-                          ? 'bg-red-700 text-white'
-                          : toPar === 0
-                          ? 'bg-emerald-900 text-white'
-                          : 'bg-stone-100 text-stone-800'
-                      }`}
-                    >
-                      {p.holesPlayed > 0 ? formatToPar(toPar) : '–'}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                    <div className="flex items-center gap-3 tabular-nums shrink-0">
+                      <span className="text-[11px] text-stone-400">
+                        {p.holesPlayed > 0 ? `Thru ${p.holesPlayed}` : '–'}
+                      </span>
+                      <span className="text-stone-600 font-semibold w-8 text-right">
+                        {p.holesPlayed > 0 ? total : '–'}
+                      </span>
+                      <span
+                        className={`font-extrabold px-2 py-0.5 rounded-md min-w-[42px] text-center ${
+                          p.holesPlayed === 0
+                            ? 'text-stone-400'
+                            : toPar < 0
+                            ? 'bg-red-700 text-white'
+                            : toPar === 0
+                            ? 'bg-emerald-900 text-white'
+                            : 'bg-stone-100 text-stone-800'
+                        }`}
+                      >
+                        {p.holesPlayed > 0 ? formatToPar(toPar) : '–'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {onSelectPlayer && (
+              <div className="px-4 py-2 bg-stone-50 border-t border-stone-100 text-[11px] text-stone-500">
+                Tap any player for 18-hole scorecard{activeRoundName ? ` (${activeRoundName})` : ''}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
