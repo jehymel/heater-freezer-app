@@ -95,7 +95,7 @@ export default function App() {
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [toast, setToast] = useState(null);
 
-  const [commissionerUnlocked, setCommissionerUnlocked] = useState(true);
+  const [commissionerUnlocked, setCommissionerUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [showPinPrompt, setShowPinPrompt] = useState(false);
 
