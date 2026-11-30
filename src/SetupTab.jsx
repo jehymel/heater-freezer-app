@@ -1,25 +1,67 @@
 // src/SetupTab.jsx
-// Commissioner lock bar + Events/Hall of Fame, Event Config (up to 12 teams / 24 golfers), Master Club Roster, and Course Library.
+// Commissioner lock bar + Events/Hall of Fame, Event Config, Master Club Roster, and Course Library (with AI Scorecard Scanner).
 
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   BookOpen,
   Calendar,
+  Camera,
+  Check,
   ChevronRight,
   Crown,
   Flame,
   Layers,
+  Loader2,
   Lock,
   Plus,
   Settings,
   Snowflake,
+  Sparkles,
   Trash2,
   Trophy,
   Unlock,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
 import { TEAM_COLOR_PALETTE } from './seedData';
+
+function compressImageToBase64(file, maxDim = 1600, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image format.'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        resolve({ base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatTeeLabel(tee) {
+  if (!tee) return 'Member Tees';
+  const parts = [tee.name];
+  const extras = [];
+  if (tee.yardage) extras.push(tee.yardage);
+  if (tee.rating && tee.slope) extras.push(`${tee.rating}/${tee.slope}`);
+  return extras.length > 0 ? `${parts[0]} (${extras.join(' · ')})` : parts[0];
+}
 
 export default function SetupTab({
   theme,
@@ -56,12 +98,97 @@ export default function SetupTab({
   newCourseTees,
   setNewCourseTees,
   handleAddCourse,
+  handleSaveScannedCourse,
   editingCourseId,
   setEditingCourseId,
   handleUpdateCourseHole,
   handleDeleteCourse,
   EventTypeBadge
 }) {
+  const fileInputRef = useRef(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [scannedDraft, setScannedDraft] = useState(null);
+
+  const handleScorecardFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setScanError('');
+    setIsScanning(true);
+    try {
+      const { base64, mimeType } = await compressImageToBase64(file);
+      const res = await fetch('/api/parse-scorecard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: base64, mimeType })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not scan scorecard.');
+      }
+
+      const firstTee = data.tees?.[0] || { name: 'Standard Tees', usesWomensCard: false };
+      const initialHoles =
+        firstTee.usesWomensCard && data.womensHoles?.length === 18
+          ? data.womensHoles
+          : data.mensHoles;
+
+      setScannedDraft({
+        courseName: data.courseName || '',
+        tees: data.tees || [firstTee],
+        selectedTeeIdx: 0,
+        customTeesLabel: formatTeeLabel(firstTee),
+        mensHoles: data.mensHoles,
+        womensHoles: data.womensHoles || [],
+        holes: initialHoles.map((h) => ({ ...h }))
+      });
+    } catch (err) {
+      setScanError(err.message || 'Failed to read scorecard photo.');
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleSelectScannedTee = (idx) => {
+    if (!scannedDraft) return;
+    const tee = scannedDraft.tees[idx];
+    const nextHoles =
+      tee?.usesWomensCard && scannedDraft.womensHoles?.length === 18
+        ? scannedDraft.womensHoles
+        : scannedDraft.mensHoles;
+    setScannedDraft((prev) => ({
+      ...prev,
+      selectedTeeIdx: idx,
+      customTeesLabel: formatTeeLabel(tee),
+      holes: nextHoles.map((h) => ({ ...h }))
+    }));
+  };
+
+  const handleUpdateDraftHole = (holeIdx, field, val) => {
+    setScannedDraft((prev) => ({
+      ...prev,
+      holes: prev.holes.map((h, i) => (i === holeIdx ? { ...h, [field]: Number(val) } : h))
+    }));
+  };
+
+  const handleConfirmScannedCourse = async () => {
+    if (!scannedDraft || !scannedDraft.courseName.trim()) {
+      setScanError('Please enter a course name before saving.');
+      return;
+    }
+    if (typeof handleSaveScannedCourse === 'function') {
+      await handleSaveScannedCourse({
+        name: scannedDraft.courseName,
+        tees: scannedDraft.customTeesLabel,
+        holes: scannedDraft.holes
+      });
+      setScannedDraft(null);
+      setScanError('');
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Commissioner Lock Bar */}
@@ -457,7 +584,6 @@ export default function SetupTab({
                 )}
               </div>
 
-              {/* Quick Team Structure Presets */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -695,9 +821,192 @@ export default function SetupTab({
         </div>
       )}
 
-      {/* SUB-TAB D: PERSISTENT COURSE LIBRARY */}
+      {/* SUB-TAB D: PERSISTENT COURSE LIBRARY + AI SCORECARD SCANNER */}
       {setupSubTab === 'courses' && (
         <div className={`space-y-4 ${!commissionerUnlocked ? 'opacity-60 pointer-events-none' : ''}`}>
+          {/* AI Scorecard Scanner Card */}
+          <section className="bg-white rounded-2xl border border-emerald-900/20 p-4 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#C8A24A]" /> Scan Scorecard Photo
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Upload a photo or screenshot of any scorecard to auto-fill all 18 pars, handicaps, and tees.
+                </p>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleScorecardFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isScanning}
+                onClick={() => fileInputRef.current?.click()}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white hover:opacity-95 disabled:opacity-60`}
+              >
+                {isScanning ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Reading Scorecard...
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-4 h-4" /> Upload Scorecard
+                  </>
+                )}
+              </button>
+            </div>
+
+            {scanError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800 font-medium">
+                {scanError}
+              </div>
+            )}
+
+            {/* Scanned Scorecard Review & Tee Picker */}
+            {scannedDraft && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                    Review Scanned Scorecard
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setScannedDraft(null)}
+                    className="p-1 rounded-lg text-stone-500 hover:bg-white"
+                    title="Discard scan"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+                      Course Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter course name"
+                      value={scannedDraft.courseName}
+                      onChange={(e) =>
+                        setScannedDraft((prev) => ({ ...prev, courseName: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+                      Selected Tees Label
+                    </label>
+                    <input
+                      type="text"
+                      value={scannedDraft.customTeesLabel}
+                      onChange={(e) =>
+                        setScannedDraft((prev) => ({ ...prev, customTeesLabel: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Detected Tee Boxes */}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1.5">
+                    Select Tees ({scannedDraft.tees.length} Detected)
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {scannedDraft.tees.map((tee, idx) => {
+                      const active = idx === scannedDraft.selectedTeeIdx;
+                      return (
+                        <button
+                          key={`${tee.name}-${idx}`}
+                          type="button"
+                          onClick={() => handleSelectScannedTee(idx)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                            active
+                              ? `${theme.headerBg} text-white border-transparent shadow-xs`
+                              : 'bg-white text-stone-700 border-stone-300 hover:border-emerald-700'
+                          }`}
+                        >
+                          {formatTeeLabel(tee)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Editable 18-Hole Preview Grid */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-bold uppercase text-stone-500 mb-1.5">
+                    <span>18-Hole Par &amp; Stroke Index (Tap any box to adjust)</span>
+                    <span className="text-stone-800">
+                      Par {scannedDraft.holes.reduce((s, h) => s + (Number(h.par) || 4), 0)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {scannedDraft.holes.map((h, idx) => (
+                      <div
+                        key={h.number}
+                        className="p-2 rounded-lg bg-white border border-stone-200 text-xs space-y-1"
+                      >
+                        <div className="font-extrabold text-center text-stone-800 border-b border-stone-100 pb-0.5">
+                          H{h.number}
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-stone-500">Par</span>
+                          <select
+                            value={h.par}
+                            onChange={(e) => handleUpdateDraftHole(idx, 'par', e.target.value)}
+                            className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
+                          >
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-stone-500">SI</span>
+                          <select
+                            value={h.si}
+                            onChange={(e) => handleUpdateDraftHole(idx, 'si', e.target.value)}
+                            className="bg-stone-50 border border-stone-300 rounded px-1 py-0.5 font-bold"
+                          >
+                            {Array.from({ length: 18 }, (_, i) => i + 1).map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setScannedDraft(null)}
+                    className="px-3.5 py-2 rounded-xl bg-white border border-stone-300 text-xs font-bold text-stone-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmScannedCourse}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl ${theme.headerBg} text-white text-xs font-bold`}
+                  >
+                    <Check className="w-4 h-4" /> Save Course to Library
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-4">
             <div>
               <h2 className="font-bold text-sm text-stone-900">
