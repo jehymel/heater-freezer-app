@@ -1,5 +1,5 @@
 // src/SetupTab.jsx
-// Commissioner lock bar + Events/Hall of Fame, Event Config, Master Club Roster, and Course Library.
+// Commissioner lock bar + Events/Hall of Fame, Event Config (up to 12 teams / 24 golfers), Master Club Roster, and Course Library.
 
 import React from 'react';
 import {
@@ -39,6 +39,7 @@ export default function SetupTab({
   updateActiveRoundFields,
   handleAddRoundToEvent,
   handleAddTeamToEvent,
+  handleApplyTeamPreset,
   handleTogglePlayerInEvent,
   handleUpdateRosterPlayer,
   newMasterPlayerName,
@@ -283,7 +284,7 @@ export default function SetupTab({
         <div className={`space-y-4 ${!commissionerUnlocked ? 'opacity-60 pointer-events-none' : ''}`}>
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
             <h2 className="font-bold text-sm text-stone-900">Event Settings</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
                   Event Name
@@ -332,6 +333,21 @@ export default function SetupTab({
                   <option value="individual">Individual Only</option>
                 </select>
               </div>
+              {activeEvent.teamMode === 'teams' && (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+                    Team Cup Scoring
+                  </label>
+                  <select
+                    value={activeEvent.teamScoringMode || 'match_points'}
+                    onChange={(e) => updateActiveEventDoc({ teamScoringMode: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-semibold bg-white"
+                  >
+                    <option value="match_points">Match Points (Head-to-Head)</option>
+                    <option value="field_net">Field Low Net (Stroke)</option>
+                  </select>
+                </div>
+              )}
             </div>
           </section>
 
@@ -422,11 +438,16 @@ export default function SetupTab({
 
           {activeEvent.teamMode === 'teams' && (
             <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-bold text-sm text-stone-900">
-                  Teams ({activeEvent.teams?.length || 0} / 6)
-                </h2>
-                {(activeEvent.teams?.length || 0) < 6 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-bold text-sm text-stone-900">
+                    Teams ({activeEvent.teams?.length || 0} / 12)
+                  </h2>
+                  <p className="text-[11px] text-stone-500">
+                    Supports up to 12 teams (24 golfers). Use a quick preset to auto-split attending golfers.
+                  </p>
+                </div>
+                {(activeEvent.teams?.length || 0) < 12 && (
                   <button
                     onClick={handleAddTeamToEvent}
                     className="text-xs font-bold px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 flex items-center gap-1"
@@ -435,6 +456,32 @@ export default function SetupTab({
                   </button>
                 )}
               </div>
+
+              {/* Quick Team Structure Presets */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleApplyTeamPreset('two_big')}
+                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100"
+                >
+                  2 Big Teams (Ryder Cup)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyTeamPreset('teams_of_4')}
+                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-stone-100 text-stone-800 border border-stone-200 hover:bg-stone-200"
+                >
+                  Teams of 4
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyTeamPreset('teams_of_2')}
+                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-50 text-amber-950 border border-amber-300 hover:bg-amber-100"
+                >
+                  Teams of 2
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(activeEvent.teams || []).map((t) => (
                   <div key={t.id} className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
@@ -495,7 +542,7 @@ export default function SetupTab({
                 Attending Golfers ({activeEvent.roster.length})
               </h2>
               <p className="text-xs text-stone-500">
-                Check golfers from your Master Club Roster and set their course handicap, team, and foursome for {activeEvent.name}.
+                Check golfers from your Master Club Roster and set their course handicap and team for {activeEvent.name}. Groups &amp; pairings are configured per round on the Matches tab.
               </p>
             </div>
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden">
@@ -552,20 +599,6 @@ export default function SetupTab({
                             ))}
                           </select>
                         )}
-
-                        <select
-                          value={entry.group || 1}
-                          onChange={(e) =>
-                            handleUpdateRosterPlayer(mp.id, { group: Number(e.target.value) })
-                          }
-                          className="px-2 py-1 text-xs border border-stone-300 rounded-lg bg-white"
-                        >
-                          {[1, 2, 3, 4, 5, 6].map((g) => (
-                            <option key={g} value={g}>
-                              Grp {g}
-                            </option>
-                          ))}
-                        </select>
                       </div>
                     )}
                   </div>
