@@ -56,6 +56,7 @@ import {
 import RoundMatches from './RoundMatches';
 import ChampionshipBoard from './ChampionshipBoard';
 import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
+
 // ============================================================================
 // FIREBASE INITIALIZATION (OUTSIDE COMPONENT - MANDATORY PATTERN)
 // ============================================================================
@@ -285,7 +286,7 @@ function buildSeedData() {
         name: 'Round 1',
         dateLabel: 'Fri • Day 1',
         courseId: 'crs_pinehurst',
-        format: 'stroke',
+        format: 'best_ball_match',
         status: 'completed',
         ctp: {
           3: { playerId: 'pl_mike', distance: "7' 2\"" },
@@ -303,7 +304,7 @@ function buildSeedData() {
         name: 'Round 2',
         dateLabel: 'Sat • Day 2 (LIVE)',
         courseId: 'crs_oceanlinks',
-        format: 'bestball',
+        format: 'best_ball_stroke',
         status: 'live',
         ctp: {
           3: { playerId: 'pl_chris', distance: "6' 4\"" },
@@ -318,7 +319,7 @@ function buildSeedData() {
         name: 'Round 3',
         dateLabel: 'Sun • Singles',
         courseId: 'crs_wildwood',
-        format: 'ryder',
+        format: 'singles_match',
         status: 'upcoming',
         ctp: {},
         longDrive: {}
@@ -408,14 +409,14 @@ function buildSeedData() {
   // 4. Scorecards for Heater R1 (Complete), Heater R2 (Live thru 9-12), Freezer R1 (Complete)
   const scores = [
     // Heater R1 (Pinehurst No. 2 Style - Par 72) - Completed
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_jon', [4, 5, 3, 5, 4, 3, 5, 4, 4, 4, 5, 2, 5, 4, 5, 3, 5, 4]), // 74 Gross / 67 Net
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_mike', [4, 4, 2, 5, 4, 3, 5, 4, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]), // 71 Gross / 66 Net
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_dave', [5, 5, 4, 5, 4, 3, 6, 5, 5, 5, 5, 3, 5, 5, 4, 4, 5, 5]), // 83 Gross / 72 Net
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_chris', [4, 5, 3, 5, 5, 4, 5, 4, 4, 5, 5, 4, 5, 4, 4, 3, 5, 5]), // 79 Gross / 70 Net
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_tyler', [5, 6, 4, 5, 5, 3, 5, 5, 5, 4, 6, 4, 6, 5, 5, 3, 6, 5]), // 87 Gross / 73 Net
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_ryan', [5, 5, 3, 5, 4, 4, 5, 4, 5, 4, 5, 3, 4, 5, 4, 3, 6, 4]), // 78 Gross / 70 Net
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_matt', [5, 6, 4, 6, 5, 4, 6, 5, 5, 5, 6, 3, 5, 5, 5, 4, 5, 5]), // 89 Gross / 73 Net
-    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_ben', [4, 5, 4, 5, 5, 3, 5, 5, 4, 5, 5, 4, 5, 5, 5, 3, 5, 4]), // 82 Gross / 70 Net
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_jon', [4, 5, 3, 5, 4, 3, 5, 4, 4, 4, 5, 2, 5, 4, 5, 3, 5, 4]),
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_mike', [4, 4, 2, 5, 4, 3, 5, 4, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]),
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_dave', [5, 5, 4, 5, 4, 3, 6, 5, 5, 5, 5, 3, 5, 5, 4, 4, 5, 5]),
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_chris', [4, 5, 3, 5, 5, 4, 5, 4, 4, 5, 5, 4, 5, 4, 4, 3, 5, 5]),
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_tyler', [5, 6, 4, 5, 5, 3, 5, 5, 5, 4, 6, 4, 6, 5, 5, 3, 6, 5]),
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_ryan', [5, 5, 3, 5, 4, 4, 5, 4, 5, 4, 5, 3, 4, 5, 4, 3, 6, 4]),
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_matt', [5, 6, 4, 6, 5, 4, 6, 5, 5, 5, 6, 3, 5, 5, 5, 4, 5, 5]),
+    arrToScoreDoc('evt_heater_2026', 'r1', 'pl_ben', [4, 5, 4, 5, 5, 3, 5, 5, 4, 5, 5, 4, 5, 5, 5, 3, 5, 4]),
 
     // Heater R2 (Ocean Links - Par 71) - LIVE IN PROGRESS (Group 1 thru 12, Group 2 thru 10)
     arrToScoreDoc('evt_heater_2026', 'r2', 'pl_jon', [4, 4, 3, 4, 5, 4, 3, 4, 4, 4, 5, 3]),
@@ -428,18 +429,13 @@ function buildSeedData() {
     arrToScoreDoc('evt_heater_2026', 'r2', 'pl_ben', [5, 4, 3, 5, 5, 4, 3, 5, 4, 5]),
 
     // Freezer 2026 R1 (Wildwood Green GC - Par 72) - Completed
-    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_jon', [4, 4, 3, 5, 4, 3, 4, 5, 4, 4, 5, 3, 5, 4, 4, 3, 5, 4]), // 73? Wait: sum = 73! Let's make 77 Gross / 69 Net (-3)
-    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_mike', [4, 4, 3, 5, 5, 3, 4, 5, 4, 4, 5, 3, 4, 4, 5, 3, 5, 4]), // 74 Gross / 69 Net
-    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_dave', [5, 5, 3, 6, 5, 4, 4, 6, 4, 5, 5, 4, 5, 5, 5, 3, 5, 5]), // 84 Gross / 72 Net
-    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_chris', [4, 5, 4, 5, 5, 3, 5, 5, 4, 5, 5, 3, 5, 4, 5, 4, 5, 4]), // 80 Gross / 71 Net
-    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_jake', [4, 4, 2, 5, 4, 3, 4, 5, 4, 4, 4, 3, 4, 4, 4, 3, 5, 5]), // 71 Gross / 67 Net? Let's make 74 Gross / 70 Net
-    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_sam', [6, 5, 4, 6, 6, 4, 5, 6, 5, 5, 6, 4, 5, 5, 6, 4, 6, 5])  // 93 Gross / 75 Net
+    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_jon', [4, 5, 3, 5, 5, 3, 4, 5, 4, 5, 5, 3, 5, 4, 4, 3, 5, 5]),
+    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_mike', [4, 4, 3, 5, 5, 3, 5, 5, 4, 4, 5, 3, 5, 4, 5, 3, 5, 5]),
+    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_dave', [5, 5, 3, 6, 5, 4, 4, 6, 4, 5, 5, 4, 5, 5, 5, 3, 5, 5]),
+    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_chris', [4, 5, 4, 5, 5, 3, 5, 5, 4, 5, 5, 3, 5, 4, 5, 4, 5, 4]),
+    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_jake', [4, 4, 2, 5, 5, 3, 4, 5, 4, 4, 5, 3, 5, 4, 5, 3, 5, 5]),
+    arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_sam', [6, 5, 4, 6, 6, 4, 5, 6, 5, 5, 6, 4, 5, 5, 6, 4, 6, 5])
   ];
-
-  // Adjust Freezer Jon & Jake scores to match Jon's -3 Net win cleanly
-  scores[16] = arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_jon', [4, 5, 3, 5, 5, 3, 4, 5, 4, 5, 5, 3, 5, 4, 4, 3, 5, 5]); // 77 Gross - 8 = 69 Net (-3)
-  scores[17] = arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_mike', [4, 4, 3, 5, 5, 3, 5, 5, 4, 4, 5, 3, 5, 4, 5, 3, 5, 5]); // 76 Gross - 5 = 71 Net (-1)
-  scores[20] = arrToScoreDoc('evt_freezer_2026', 'r1', 'pl_jake', [4, 4, 2, 5, 5, 3, 4, 5, 4, 4, 5, 3, 5, 4, 5, 3, 5, 5]); // 75 Gross - 4 = 71 Net (-1)
 
   // 5. Initial Live Activity Feed items for The Heater 2026
   const activities = [
@@ -785,7 +781,6 @@ function calculateTeamStandings(event, targetRounds, coursesById, scoresMap) {
     });
   });
 
-  // Primary format of single round or default to netToPar
   const singleFormat = targetRounds.length === 1 ? targetRounds[0].format : 'stroke';
 
   const standings = Object.values(teamAcc).map((entry) => {
@@ -1144,14 +1139,14 @@ export default function App() {
   // UI Navigation State
   const [activeEventId, setActiveEventId] = useState(null);
   const [activeRoundId, setActiveRoundId] = useState(null);
-  const [activeTab, setActiveTab] = useState('leaderboard'); // 'leaderboard' | 'scorecard' | 'sidegames' | 'setup'
+  const [activeTab, setActiveTab] = useState('leaderboard'); // 'leaderboard' | 'matches' | 'scorecard' | 'sidegames' | 'setup'
   const [setupSubTab, setSetupSubTab] = useState('events'); // 'events' | 'eventConfig' | 'roster' | 'courses'
 
   // Leaderboard & Scorecard View Controls
   const [leaderboardScope, setLeaderboardScope] = useState('overall'); // 'overall' | 'round'
   const [leaderboardMode, setLeaderboardMode] = useState('net'); // 'net' | 'gross' | 'stableford' | 'teams'
   const [activeHoleIdx, setActiveHoleIdx] = useState(0);
-  const [scorecardFilter, setScorecardFilter] = useState('myGroup'); // 'myGroup' | 'mine' | 'all' | 'group-X'
+  const [scorecardFilter, setScorecardFilter] = useState('myGroup'); // 'matchGroup' | 'myGroup' | 'mine' | 'all' | 'group-X'
   const [selectedMatchGroup, setSelectedMatchGroup] = useState(null);
   const [skinsMode, setSkinsMode] = useState('net'); // 'net' | 'gross'
 
@@ -1419,6 +1414,7 @@ export default function App() {
     setActiveEventId(eventId);
     setActiveRoundId(null);
     setActiveHoleIdx(0);
+    setSelectedMatchGroup(null);
     setShowEventSwitcherModal(false);
     saveUserPrefs({ lastEventId: eventId });
   };
@@ -1762,7 +1758,6 @@ export default function App() {
                 { id: 't_2', name: 'Team Palms', color: '#991B1B' }
               ];
       }
-      // Pre-populate first 8 (Heater) or 6 (Freezer) from Master Directory
       const count = createEventForm.eventType === 'freezer' ? 6 : 8;
       roster = masterPlayers.slice(0, count).map((mp, idx) => ({
         playerId: mp.id,
@@ -1781,7 +1776,7 @@ export default function App() {
         name: rCount === 1 ? 'Championship Round' : `Round ${idx + 1}`,
         dateLabel: rCount === 1 ? `${year} Outing` : `Day ${idx + 1}`,
         courseId: clonedRound?.courseId || courses[idx % Math.max(1, courses.length)]?.id || defaultCourseId,
-        format: clonedRound?.format || 'stroke',
+        format: clonedRound?.format || 'best_ball_match',
         status: idx === 0 ? 'live' : 'upcoming',
         ctp: {},
         longDrive: {}
@@ -1904,7 +1899,7 @@ export default function App() {
       name: `Round ${n}`,
       dateLabel: `Day ${n}`,
       courseId: activeRound?.courseId || courses[0]?.id || 'crs_wildwood',
-      format: 'stroke',
+      format: 'best_ball_match',
       status: 'upcoming',
       ctp: {},
       longDrive: {}
@@ -1962,7 +1957,6 @@ export default function App() {
         stableford += st.stableford;
       });
 
-      // Active round "Today" stat
       const todayStats = activeRound
         ? calculatePlayerRoundStats(rp, activeEvent.id, activeRound, activeCourse, effectiveScoresMap)
         : null;
@@ -2090,7 +2084,6 @@ export default function App() {
       if (e?.playerId && map[e.playerId]) map[e.playerId].ldAmt += ldPay;
     });
 
-    // Main pot split (70% 1st, 30% 2nd based on current overall Net leaderboard)
     const rankedActive = leaderboardRows.filter((r) => r.thru > 0);
     if (mainPot > 0 && rankedActive.length >= 2) {
       const firstId = rankedActive[0].player.playerId;
@@ -2123,97 +2116,55 @@ export default function App() {
   }, [activeEvent]);
 
   // Adapters for per-round matches & Team/Individual championships
-
   const matchPlayers = useMemo(
-
     () => (activeEvent?.roster || []).map((rp) => ({ ...rp, id: rp.playerId })),
-
     [activeEvent]
-
   );
 
   const matchTeamA = activeEvent?.teams?.[0] || { id: 't_1', name: 'Team 1', color: '#0B3D2E' };
-
   const matchTeamB = activeEvent?.teams?.[1] || { id: 't_2', name: 'Team 2', color: '#991B1B' };
 
   const scoresByRoundId = useMemo(() => {
-
     if (!activeEvent) return {};
-
     const byRound = {};
-
     (activeEvent.rounds || []).forEach((r) => {
-
       const byPlayer = {};
-
       (activeEvent.roster || []).forEach((rp) => {
-
         const docId = `${activeEvent.id}__${r.id}__${rp.playerId}`;
-
         const docData = effectiveScoresMap[docId];
-
         if (docData) {
-
           byPlayer[rp.playerId] = Array.from({ length: 18 }, (_, i) => {
-
             const v = docData[`h${i + 1}`];
-
             return typeof v === 'number' ? v : null;
-
           });
-
         }
-
       });
-
       byRound[r.id] = byPlayer;
-
     });
-
     return byRound;
-
   }, [activeEvent, effectiveScoresMap]);
 
   const holesByRoundId = useMemo(() => {
-
     if (!activeEvent) return {};
-
     const map = {};
-
     (activeEvent.rounds || []).forEach((r) => {
-
       map[r.id] = coursesById[r.courseId]?.holes || DEFAULT_PAR72_HOLES;
-
     });
-
     return map;
-
   }, [activeEvent, coursesById]);
 
   const handleScoreMatchGroup = (group) => {
-
     const ids = [];
-
     (group.matches || []).forEach((m) => {
-
       [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
-
         if (pid && !ids.includes(pid)) ids.push(pid);
-
       });
-
     });
-
     if (ids.length > 0) {
-
       setSelectedMatchGroup({ name: group.name || 'Match Group', ids });
-
       setScorecardFilter('matchGroup');
-
     }
-
     setActiveTab('scorecard');
-
   };
 
   const filteredScorecardPlayers = useMemo(() => {
@@ -2410,8 +2361,8 @@ export default function App() {
                 <span>•</span>
                 <span className={`font-semibold ${theme.accentText}`}>
                   {MATCH_FORMATS.find((f) => f.id === activeRound.format)?.shortLabel ||
-                   ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short ||
-                   'Stroke Play'}
+                    ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short ||
+                    'Stroke Play'}
                 </span>
               </div>
             </button>
@@ -2516,7 +2467,8 @@ export default function App() {
                   </span>
                   <span className="text-[11px] text-white/75">
                     {leaderboardScope === 'round'
-                      ? ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short
+                      ? MATCH_FORMATS.find((f) => f.id === activeRound.format)?.shortLabel ||
+                        ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short
                       : 'Cumulative Net'}
                   </span>
                 </div>
@@ -2855,60 +2807,64 @@ export default function App() {
             )}
           </div>
         )}
-       {/* ================================================================== */}
-       {/* TAB 1B: MATCHES, PAIRINGS & TEAM/INDIVIDUAL CHAMPIONSHIPS          */}
-       {/* ================================================================== */}
-       {activeTab === 'matches' && (
-<div className="space-y-5">
-<ChampionshipBoard
-             rounds={activeEvent.rounds || []}
-             teamA={matchTeamA}
-             teamB={matchTeamB}
-             players={matchPlayers}
-             scoresByRoundId={scoresByRoundId}
-             holesByRoundId={holesByRoundId}
-             fallbackHoles={DEFAULT_PAR72_HOLES}
-           />
-           {/* Quick Round Switcher Pills */}
-<div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-             {(activeEvent.rounds || []).map((r) => {
-               const isAct = r.id === activeRound.id;
-               const fmtLabel = MATCH_FORMATS.find((f) => f.id === r.format)?.shortLabel;
-               return (
-<button
-                   key={r.id}
-                   type="button"
-                   onClick={() => {
-                     setActiveRoundId(r.id);
-                     setActiveHoleIdx(0);
-                   }}
-                   className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-all ${
-                     isAct
-                       ? `${theme.headerBg} text-white border-transparent shadow-sm`
-                       : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
-                   }`}
->
-                   {r.name}
-                   {fmtLabel ? ` · ${fmtLabel}` : ''}
-</button>
-               );
-             })}
-</div>
-<RoundMatches
-             round={activeRound}
-             teamA={matchTeamA}
-             teamB={matchTeamB}
-             players={matchPlayers}
-             scoresByPlayerId={scoresByRoundId[activeRound.id] || {}}
-             holes={activeCourse.holes || DEFAULT_PAR72_HOLES}
-             canEdit={commissionerUnlocked}
-             onUpdateRound={(patch) =>
-               updateActiveRoundFields(activeRound.id, (r) => ({ ...r, ...patch }))
-             }
-             onSelectGroupForScoring={handleScoreMatchGroup}
-           />
-</div>
-       )}
+
+        {/* ================================================================== */}
+        {/* TAB 1B: MATCHES, PAIRINGS & TEAM/INDIVIDUAL CHAMPIONSHIPS          */}
+        {/* ================================================================== */}
+        {activeTab === 'matches' && (
+          <div className="space-y-5">
+            <ChampionshipBoard
+              rounds={activeEvent.rounds || []}
+              teamA={matchTeamA}
+              teamB={matchTeamB}
+              players={matchPlayers}
+              scoresByRoundId={scoresByRoundId}
+              holesByRoundId={holesByRoundId}
+              fallbackHoles={DEFAULT_PAR72_HOLES}
+            />
+
+            {/* Quick Round Switcher Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {(activeEvent.rounds || []).map((r) => {
+                const isAct = r.id === activeRound.id;
+                const fmtLabel = MATCH_FORMATS.find((f) => f.id === r.format)?.shortLabel;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveRoundId(r.id);
+                      setActiveHoleIdx(0);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-all ${
+                      isAct
+                        ? `${theme.headerBg} text-white border-transparent shadow-sm`
+                        : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                    }`}
+                  >
+                    {r.name}
+                    {fmtLabel ? ` · ${fmtLabel}` : ''}
+                  </button>
+                );
+              })}
+            </div>
+
+            <RoundMatches
+              round={activeRound}
+              teamA={matchTeamA}
+              teamB={matchTeamB}
+              players={matchPlayers}
+              scoresByPlayerId={scoresByRoundId[activeRound.id] || {}}
+              holes={activeCourse.holes || DEFAULT_PAR72_HOLES}
+              canEdit={commissionerUnlocked}
+              onUpdateRound={(patch) =>
+                updateActiveRoundFields(activeRound.id, (r) => ({ ...r, ...patch }))
+              }
+              onSelectGroupForScoring={handleScoreMatchGroup}
+            />
+          </div>
+        )}
+
         {/* ================================================================== */}
         {/* TAB 2: MOBILE-FIRST LIVE SCORECARD                                 */}
         {/* ================================================================== */}
@@ -2917,17 +2873,17 @@ export default function App() {
             {/* Group / Player Filter Chips */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               {selectedMatchGroup && (
-<button
-                 onClick={() => setScorecardFilter('matchGroup')}
-                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                   scorecardFilter === 'matchGroup'
-                     ? `${theme.pillActive} border-transparent`
-                     : 'bg-white text-stone-700 border-stone-200'
-                 }`}
->
-                 {selectedMatchGroup.name} ({selectedMatchGroup.ids.length})
-</button>
-             )}
+                <button
+                  onClick={() => setScorecardFilter('matchGroup')}
+                  className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
+                    scorecardFilter === 'matchGroup'
+                      ? `${theme.pillActive} border-transparent`
+                      : 'bg-white text-stone-700 border-stone-200'
+                  }`}
+                >
+                  {selectedMatchGroup.name} ({selectedMatchGroup.ids.length})
+                </button>
+              )}
               {playingAsPlayer && (
                 <>
                   <button
@@ -3852,9 +3808,9 @@ export default function App() {
                           }
                           className="sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg"
                         >
-                          {ROUND_FORMATS.map((f) => (
+                          {MATCH_FORMATS.map((f) => (
                             <option key={f.id} value={f.id}>
-                              {f.short}
+                              {f.shortLabel}
                             </option>
                           ))}
                         </select>
@@ -4263,7 +4219,7 @@ export default function App() {
       {/* ==================================================================== */}
       <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}>
         <div className="grid grid-cols-5 h-16">
-         {[
+          {[
             { id: 'leaderboard', label: 'Board', icon: Trophy },
             { id: 'matches', label: 'Matches', icon: Shield },
             { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
