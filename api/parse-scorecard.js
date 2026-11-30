@@ -1,12 +1,14 @@
 // api/parse-scorecard.js
 // Vercel Serverless Function: parses a golf scorecard photo using Gemini and returns structured JSON.
 
+const MODELS_TO_TRY = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return res.status(500).json({
       error: 'Missing GEMINI_API_KEY in Vercel Environment Variables.'
@@ -47,46 +49,63 @@ Rules:
 - If the scorecard has separate Ladies/Women's Par or Handicap rows, include womensHoles (18 items) and set usesWomensCard: true on women's/forward tees.
 - Include every tee box shown on the card in the tees array. If yardage, rating, or slope is missing, use an empty string "".`;
 
-    const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                {
-                  inline_data: {
-                    mime_type: mimeType,
-                    data: imageBase64
-                  }
-                }
-              ]
-            }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1
-          }
-        })
-      }
-    );
+    let data = null;
+    let lastErrorMessage = 'AI vision service failed to read the scorecard.';
 
-    if (!geminiRes.ok) {
+    for (const model of MODELS_TO_TRY) {
+      const geminiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  {
+                    inline_data: {
+                      mime_type: mimeType,
+                      data: imageBase64
+                    }
+                  }
+                ]
+              }
+            ],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.1
+            }
+          })
+        }
+      );
+
+      if (geminiRes.ok) {
+        data = await geminiRes.json();
+        break;
+      }
+
       const errText = await geminiRes.text();
-      console.error('Gemini API error:', errText);
-      return res.status(502).json({ error: 'AI vision service failed to read the scorecard.' });
+      console.error(`Gemini API error (${model}):`, errText);
+      try {
+        const errJson = JSON.parse(errText);
+        lastErrorMessage = `Gemini (${model}): ${errJson?.error?.message || geminiRes.status}`;
+      } catch {
+        lastErrorMessage = `Gemini (${model}) HTTP ${geminiRes.status}`;
+      }
     }
 
-    const data = await geminiRes.json();
+    if (!data) {
+      return res.status(502).json({ error: lastErrorMessage });
+    }
+
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText) {
       return res.status(502).json({ error: 'No data returned from AI vision service.' });
     }
 
-    const parsed = JSON.parse(rawText);
+    const cleanedText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    const parsed = JSON.parse(cleanedText);
 
     const normalizeHoles = (list) => {
       if (!Array.isArray(list) || list.length === 0) return [];
@@ -123,6 +142,6 @@ Rules:
     });
   } catch (err) {
     console.error('Scorecard parse error:', err);
-    return res.status(500).json({ error: 'Could not parse scorecard image. Try a clearer photo.' });
+    return res.status(500).json({ error: `Parse error: ${err.message}` });
   }
 }
