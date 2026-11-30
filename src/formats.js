@@ -1,5 +1,6 @@
 // src/formats.js
-// Standalone scoring engine for per-round formats, 8v8 pairings, and Team + Individual Championships.
+// Standalone scoring engine for per-round formats, 8v8 pairings,
+// Team Cup (all rounds points), and Individual Champion (low net over qualifying rounds).
 
 export const ROUND_FORMATS = [
   {
@@ -121,15 +122,6 @@ function getPlayerHandicap(playersById, playerId) {
 
 /**
  * Evaluates a single match (either 2v2 or 1v1) across 18 holes.
- *
- * match: { id, sideA: [playerIds], sideB: [playerIds], pointsValue?: number, countsForIndividual?: boolean }
- * context: {
- *   playersById: Record<string, { id, name, handicap }>,
- *   scoresByPlayerId: Record<string, number[] | Record<number, number>>,
- *   holes: Array<{ par, strokeIndex }>,
- *   useNet?: boolean,
- *   strokesOffLowMan?: boolean,
- * }
  */
 export function evaluateMatch(match, formatId, context) {
   const format = getFormatById(formatId);
@@ -180,7 +172,6 @@ export function evaluateMatch(match, formatId, context) {
 
   const getSideHoleScore = (sideIds, scrambleHcp, holeIndex, si) => {
     if (format.isScramble) {
-      // Either one partner or both can enter the team's gross score on the hole.
       const grossScores = sideIds
         .map((pid) => getHoleGross(scoresByPlayerId[pid], holeIndex))
         .filter((s) => s !== null);
@@ -189,7 +180,6 @@ export function evaluateMatch(match, formatId, context) {
       return teamGross - getStrokesForHole(scrambleHcp, si);
     }
 
-    // Best Ball (2v2) or Singles (1v1): take lowest valid net score on the side.
     const netScores = sideIds
       .map((pid) => {
         const gross = getHoleGross(scoresByPlayerId[pid], holeIndex);
@@ -260,7 +250,6 @@ export function evaluateMatch(match, formatId, context) {
       }
     }
   } else {
-    // Stroke play (Best Ball Stroke, Captain's Choice, 1v1 Stroke): lower total leads.
     sideALead = sideBTotal - sideATotal;
     isComplete = holesPlayed === 18;
 
@@ -287,10 +276,16 @@ export function evaluateMatch(match, formatId, context) {
     }
   }
 
+  const countsForIndividual =
+    format.allowIndividual === false
+      ? false
+      : match?.countsForIndividual !== undefined
+      ? Boolean(match.countsForIndividual)
+      : Boolean(format.defaultCountsForIndividual);
+
   return {
     matchId: match?.id,
-    countsForIndividual:
-      format.allowIndividual === false ? false : Boolean(match?.countsForIndividual),
+    countsForIndividual,
     pointsValue,
     format,
     sideA,
@@ -312,7 +307,6 @@ export function evaluateMatch(match, formatId, context) {
 
 /**
  * Summarizes every group and match in a round.
- * round: { id, format, strokesOffLowMan?: boolean, groups: [{ id, name, teeTime, matches: [...] }] }
  */
 export function summarizeRound(round, context) {
   const format = getFormatById(round?.format);
@@ -353,8 +347,6 @@ export function summarizeRound(round, context) {
 
 /**
  * Generates default 4-player groups (foursomes) for two teams of up to 8 players.
- * - 2v2 formats: 4 foursomes, 1 match per foursome (4 total points).
- * - 1v1 formats: 4 foursomes, 2 simultaneous 1v1 matches per foursome (8 total points).
  */
 export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'best_ball_match') {
   const format = getFormatById(formatId);
@@ -416,7 +408,7 @@ export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'be
 
 /**
  * Aggregates cumulative Team Championship points (ALL rounds) and
- * Individual Championship standings (ONLY matches with countsForIndividual === true).
+ * Individual Championship standings (LOW NET across qualifying individual rounds/matches).
  */
 export function summarizeEventChampionships(rounds = [], context = {}) {
   const {
@@ -441,7 +433,10 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       losses: 0,
       halves: 0,
       qualifyingMatches: 0,
+      qualifyingRounds: 0,
       holesPlayed: 0,
+      grossTotal: 0,
+      grossToPar: 0,
       netTotal: 0,
       netToPar: 0,
     };
@@ -450,6 +445,7 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
   let teamATotalPoints = 0;
   let teamBTotalPoints = 0;
   let totalQualifyingMatches = 0;
+  const qualifyingRoundNames = [];
   const roundBreakdowns = [];
 
   (rounds || []).forEach((round, rIdx) => {
@@ -479,13 +475,15 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       totalMatches: rSummary.totalMatches,
     });
 
-    // Track per-player stroke totals once per non-scramble round if they played an individual match
+    // Track per-player net/gross stroke totals once per qualifying round
     const strokeCountedThisRound = new Set();
+    let roundHasQualifying = false;
 
     rSummary.groups.forEach((group) => {
       group.evaluatedMatches.forEach((res) => {
-        if (!res.countsForIndividual) return;
+        if (!res.countsForIndividual || rSummary.format.isScramble) return;
         totalQualifyingMatches += 1;
+        roundHasQualifying = true;
 
         const recordSide = (sideIds, pts, lead) => {
           sideIds.forEach((pid) => {
@@ -499,19 +497,25 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
               else stat.halves += 1;
             }
 
-            // Record individual net strokes for non-scramble qualifying rounds
-            if (!rSummary.format.isScramble && !strokeCountedThisRound.has(pid)) {
+            if (!strokeCountedThisRound.has(pid)) {
               strokeCountedThisRound.add(pid);
-              const hcp = useNet ? getPlayerHandicap(playersById, pid) : 0;
+              const hcp = getPlayerHandicap(playersById, pid);
+              let playedInRound = 0;
               for (let i = 0; i < 18; i++) {
                 const gross = getHoleGross(scoresByPlayerId[pid], i);
                 if (gross === null) continue;
                 const par = getHolePar(holes, i);
                 const si = getHoleStrokeIndex(holes, i);
                 const net = gross - getStrokesForHole(hcp, si);
+                playedInRound += 1;
                 stat.holesPlayed += 1;
+                stat.grossTotal += gross;
+                stat.grossToPar += gross - par;
                 stat.netTotal += net;
                 stat.netToPar += net - par;
+              }
+              if (playedInRound > 0) {
+                stat.qualifyingRounds += 1;
               }
             }
           });
@@ -521,14 +525,20 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
         recordSide(res.sideB, res.sideBPoints, -res.sideALead);
       });
     });
+
+    if (roundHasQualifying) {
+      qualifyingRoundNames.push(round?.name || `Round ${rIdx + 1}`);
+    }
   });
 
+  // Sort Individual Championship by Low Net (Net To-Par first, then Net Total, then Gross To-Par)
   const individualStandings = Object.values(indStats).sort((a, b) => {
-    if (b.points !== a.points) return b.points - a.points;
-    if (a.holesPlayed > 0 && b.holesPlayed > 0 && a.netToPar !== b.netToPar) {
-      return a.netToPar - b.netToPar;
-    }
-    if (b.wins !== a.wins) return b.wins - a.wins;
+    if (a.holesPlayed === 0 && b.holesPlayed === 0) return a.name.localeCompare(b.name);
+    if (a.holesPlayed === 0) return 1;
+    if (b.holesPlayed === 0) return -1;
+    if (a.netToPar !== b.netToPar) return a.netToPar - b.netToPar;
+    if (a.netTotal !== b.netTotal) return a.netTotal - b.netTotal;
+    if (a.grossToPar !== b.grossToPar) return a.grossToPar - b.grossToPar;
     return a.name.localeCompare(b.name);
   });
 
@@ -537,6 +547,7 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
     teamBTotalPoints,
     roundBreakdowns,
     totalQualifyingMatches,
+    qualifyingRoundNames,
     individualStandings,
   };
 }
