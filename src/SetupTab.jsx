@@ -1,5 +1,6 @@
 // src/SetupTab.jsx
-// Commissioner lock bar + Events/Hall of Fame, Event Config (per-round Tee selector), Master Club Roster, and Course Library (multi-tee AI Scorecard Scanner).
+// Commissioner lock bar + Events/Hall of Fame, Event Config (per-round Tee selector & Set Active round),
+// Master Club Roster, and Course Library (multi-tee AI Scorecard Scanner).
 
 import React, { useRef, useState } from 'react';
 import {
@@ -135,7 +136,16 @@ export default function SetupTab({
       const rawTees =
         Array.isArray(data.tees) && data.tees.length > 0
           ? data.tees
-          : [{ name: 'Standard Tees', yardage: '', rating: '', slope: '', usesWomensCard: false, holeYardages: Array(18).fill(null) }];
+          : [
+              {
+                name: 'Standard Tees',
+                yardage: '',
+                rating: '',
+                slope: '',
+                usesWomensCard: false,
+                holeYardages: Array(18).fill(null)
+              }
+            ];
 
       const teesWithIds = rawTees.map((t, idx) => ({
         ...t,
@@ -422,7 +432,9 @@ export default function SetupTab({
                     </div>
                     <span
                       className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
-                        isSelected ? `${theme.headerBg} text-white` : 'bg-white border border-stone-300 text-stone-700'
+                        isSelected
+                          ? `${theme.headerBg} text-white`
+                          : 'bg-white border border-stone-300 text-stone-700'
                       }`}
                     >
                       {isSelected ? 'Viewing' : 'Open'}
@@ -624,7 +636,8 @@ export default function SetupTab({
                       {courseTees.length > 0 ? (
                         courseTees.map((tb) => (
                           <option key={tb.id} value={tb.id}>
-                            {tb.name}{tb.yardage ? ` (${tb.yardage})` : ''}
+                            {tb.name}
+                            {tb.yardage ? ` (${tb.yardage})` : ''}
                           </option>
                         ))
                       ) : (
@@ -636,7 +649,7 @@ export default function SetupTab({
                       onChange={(e) =>
                         updateActiveRoundFields(r.id, (rd) => ({ ...rd, format: e.target.value }))
                       }
-                      className="sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg"
+                      className="sm:col-span-2 px-2 py-1.5 text-xs bg-white border border-stone-300 rounded-lg"
                     >
                       {MATCH_FORMATS.map((f) => (
                         <option key={f.id} value={f.id}>
@@ -644,7 +657,7 @@ export default function SetupTab({
                         </option>
                       ))}
                     </select>
-                    <div className="sm:col-span-2 flex items-center justify-end gap-1">
+                    <div className="sm:col-span-3 flex items-center justify-end gap-1">
                       {r.status === 'live' ? (
                         <span className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider rounded bg-emerald-100 text-emerald-900 border border-emerald-300">
                           Active
@@ -665,31 +678,6 @@ export default function SetupTab({
                           updateActiveRoundFields(r.id, (rd) => ({ ...rd, status: e.target.value }))
                         }
                         className="px-1 py-1 text-[11px] bg-white border border-stone-300 rounded"
-                      >
-                        <option value="upcoming">Sched</option>
-                        <option value="live">Live</option>
-                        <option value="completed">Done</option>
-                      </select>
-                      {activeEvent.rounds.length > 1 && (
-                        <button
-                          onClick={() =>
-                            updateActiveEventDoc({
-                              rounds: activeEvent.rounds.filter((rd) => rd.id !== r.id)
-                            })
-                          }
-                          className="p-1 text-stone-400 hover:text-red-700"
-                          title="Delete Round"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                      <select
-                        value={r.status}
-                        onChange={(e) =>
-                          updateActiveRoundFields(r.id, (rd) => ({ ...rd, status: e.target.value }))
-                        }
-                        className="px-1.5 py-1 text-[11px] bg-white border border-stone-300 rounded"
                       >
                         <option value="upcoming">Sched</option>
                         <option value="live">Live</option>
@@ -1227,7 +1215,9 @@ export default function SetupTab({
                         <div className="text-xs text-stone-500">
                           Par {c.parTotal} •{' '}
                           {teeBoxes.length > 0
-                            ? `${teeBoxes.length} Tee Box${teeBoxes.length > 1 ? 'es' : ''} (${teeBoxes.map((t) => t.name).join(', ')})`
+                            ? `${teeBoxes.length} Tee Box${teeBoxes.length > 1 ? 'es' : ''} (${teeBoxes
+                                .map((t) => t.name)
+                                .join(', ')})`
                             : c.tees}
                         </div>
                       </div>
@@ -1251,7 +1241,7 @@ export default function SetupTab({
 
                     {isExpanded && (
                       <div className="p-3.5 bg-white border-t border-stone-200 space-y-3">
-                        {/* Course Name */}
+                        {/* Course Name & Active Tee Name */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div>
                             <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
