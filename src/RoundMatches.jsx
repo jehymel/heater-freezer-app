@@ -1,5 +1,6 @@
 // src/RoundMatches.jsx
-// Per-round format selector, multi-team foursome/pairing builder, Individual Championship toggles, and live match scoreboard.
+// Per-round format selector, multi-team foursome/pairing builder, Individual Championship toggles,
+// live match scoreboard, and clean read-only Spectator Mode.
 
 import React, { useMemo, useState } from 'react';
 import {
@@ -103,6 +104,7 @@ export default function RoundMatches({
   scoresByPlayerId = {},
   holes = [],
   canEdit = true,
+  isSpectator = false,
   onUpdateRound,
   onSelectGroupForScoring,
 }) {
@@ -464,11 +466,11 @@ export default function RoundMatches({
                 {isEditing ? <Check className="w-3.5 h-3.5" /> : <Settings2 className="w-3.5 h-3.5" />}
                 {isEditing ? 'Done' : 'Format & Pairings'}
               </button>
-            ) : (
+            ) : !isSpectator ? (
               <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300/80 px-2 py-1">
                 <Lock className="w-3 h-3" /> Locked
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -538,7 +540,6 @@ export default function RoundMatches({
       {/* EDIT MODE: Format Selector & Foursome Pairing Builder */}
       {isEditing && canEdit && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50/50 p-4 space-y-4">
-          {/* Format Picker */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-stone-600 mb-2">
               Round Format
@@ -571,7 +572,6 @@ export default function RoundMatches({
             </div>
           </div>
 
-          {/* Handicap Options */}
           <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-amber-200/80">
             <label className="inline-flex items-center gap-2 text-sm text-stone-800 cursor-pointer">
               <input
@@ -602,7 +602,6 @@ export default function RoundMatches({
             )}
           </div>
 
-          {/* Quick Pairing Buttons */}
           <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-200/80">
             <button
               type="button"
@@ -660,7 +659,6 @@ export default function RoundMatches({
             </div>
           )}
 
-          {/* Group Editor Cards */}
           <div className="space-y-3">
             {groups.map((group, gIdx) => (
               <div key={group.id || gIdx} className="rounded-xl bg-white border border-stone-200 p-3 space-y-3 shadow-xs">
@@ -694,7 +692,6 @@ export default function RoundMatches({
                   </button>
                 </div>
 
-                {/* Matches inside this group */}
                 <div className="space-y-2.5">
                   {(group.matches || []).map((match, mIdx) => {
                     const isSingles = activeFormat.mode === 'singles_1v1';
@@ -808,7 +805,9 @@ export default function RoundMatches({
           <div>
             <div className="font-bold text-stone-800">No groups or pairings set for this round</div>
             <p className="text-xs text-stone-500 mt-1">
-              Build your foursomes for {activeFormat.label} to track live head-to-head scoring.
+              {isSpectator
+                ? 'Pairings for this round have not been posted yet.'
+                : `Build your foursomes for ${activeFormat.label} to track live head-to-head scoring.`}
             </p>
           </div>
           {canEdit && (
