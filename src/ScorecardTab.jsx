@@ -1,6 +1,6 @@
 // src/ScorecardTab.jsx
 // Mobile-first live score entry for both 4-player individual rounds and 2-pair Captain's Choice rounds.
-// Locks score entry on non-active rounds for players (with one-tap jump to the Active round)
+// Uses USGA Course Handicap (from tee box Rating & Slope), locks non-active rounds for players,
 // and syncs Group filter pills directly with the active round's Matches/Pairings.
 
 import React from 'react';
@@ -15,7 +15,7 @@ import {
   Radio,
   Users
 } from 'lucide-react';
-import { getStrokesForHole } from './formats';
+import { calculateCourseHandicap, getStrokesForHole } from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
 
 export default function ScorecardTab({
@@ -47,6 +47,7 @@ export default function ScorecardTab({
   setActiveTab,
   canEditScores = true,
   commissionerUnlocked = false,
+  useCourseHandicap = true,
   liveRound = null,
   onJumpToLiveRound,
   helpers
@@ -63,6 +64,7 @@ export default function ScorecardTab({
   } = helpers;
 
   const isRoundLive = activeRound?.status === 'live';
+  const hasRatingSlope = Number(activeCourse?.slope) > 0;
 
   const myRoundGroup = playingAsPlayer
     ? availableGroups.find((g) => g.ids?.includes(playingAsPlayer.playerId))
@@ -466,11 +468,24 @@ export default function ScorecardTab({
               rp.playerId,
               activeHole.number
             );
-            const strokes = getStrokesOnHole(rp.handicap, activeHole.si);
+            const courseHcp = calculateCourseHandicap(
+              rp.handicap,
+              activeCourse,
+              activeCourse?.parTotal,
+              useCourseHandicap
+            );
+            const strokes = getStrokesOnHole(courseHcp, activeHole.si);
             const net = gross !== null ? gross - strokes : null;
             const stab = net !== null ? getModifiedStablefordPoints(net, activeHole.par) : null;
             const team = (activeEvent.teams || []).find((t) => t.id === rp.teamId);
-            const stats = calculatePlayerRoundStats(rp, activeEvent.id, activeRound, activeCourse, effectiveScoresMap);
+            const stats = calculatePlayerRoundStats(
+              rp,
+              activeEvent.id,
+              activeRound,
+              activeCourse,
+              effectiveScoresMap,
+              useCourseHandicap
+            );
             const term = getScoreTerm(gross, activeHole.par);
 
             return (
@@ -490,7 +505,11 @@ export default function ScorecardTab({
                     <StrokeDots strokes={strokes} />
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-stone-500">
-                    <span>HCP {rp.handicap}</span>
+                    <span>
+                      {useCourseHandicap && hasRatingSlope
+                        ? `CH ${courseHcp} (HI ${rp.handicap})`
+                        : `HCP ${courseHcp}`}
+                    </span>
                     <span>•</span>
                     <span>
                       Net: <strong className="text-[#0B3D2E]">{net !== null ? net : '–'}</strong>
