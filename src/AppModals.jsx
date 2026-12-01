@@ -1,8 +1,9 @@
 // src/AppModals.jsx
-// All overlay modals: Playing As, Event Switcher, Share/Join, Create Event, Commissioner PIN, and Player Scorecard.
+// All overlay modals: Playing As, Event Switcher, Share/Join (with Family Spectator Link),
+// Create Event, Commissioner PIN, and Player Scorecard.
 
 import React from 'react';
-import { CheckCircle2, Copy, Lock, Share2, X } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, Lock, Share2, X } from 'lucide-react';
 import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 
@@ -26,6 +27,8 @@ export default function AppModals({
   showShareModal,
   setShowShareModal,
   handleCopyGroupText,
+  spectatorUrl,
+  handleCopySpectatorLink,
   joinCodeInput,
   setJoinCodeInput,
   handleJoinByCode,
@@ -81,7 +84,7 @@ export default function AppModals({
                     <div>
                       <div className="text-sm font-bold text-stone-900">{rp.name}</div>
                       <div className="text-xs text-stone-500">
-                        HCP {rp.handicap} • Group {rp.group || 1}
+                        HCP {rp.handicap}
                       </div>
                     </div>
                     {selected && <CheckCircle2 className="w-5 h-5 text-emerald-700" />}
@@ -158,7 +161,7 @@ export default function AppModals({
           onClick={() => setShowShareModal(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
+            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className={`${theme.headerBg} text-white px-5 py-4 flex items-center justify-between`}>
@@ -169,7 +172,7 @@ export default function AppModals({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 overflow-y-auto">
               <div className="text-center p-4 rounded-2xl bg-stone-50 border border-stone-200">
                 <div className="text-[11px] uppercase font-bold tracking-wider text-stone-500">
                   Active Event Join Code
@@ -187,6 +190,25 @@ export default function AppModals({
                   <Copy className="w-3.5 h-3.5" /> Copy Standings &amp; Join Code
                 </button>
               </div>
+
+              {spectatorUrl && (
+                <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
+                    <Eye className="w-4 h-4 text-emerald-700" />
+                    Family Spectator Link (Read-Only)
+                  </div>
+                  <p className="text-xs text-emerald-900/80">
+                    Share this link with family and friends back home so they can follow live leaderboards, matches, and trip updates without editing scores.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopySpectatorLink}
+                    className="w-full py-2.5 rounded-xl bg-emerald-900 hover:bg-emerald-950 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Copy Family Spectator Link
+                  </button>
+                </div>
+              )}
 
               <form onSubmit={handleJoinByCode} className="space-y-2">
                 <label className="block text-xs font-bold text-stone-700">
