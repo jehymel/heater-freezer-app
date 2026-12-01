@@ -1,6 +1,7 @@
 // src/formats.js
-// Scoring engine for per-round formats, multi-team pairings (up to 12 teams / 24 golfers),
-// Team Cup (both Match Points and Field Low Net), and Individual Champion (Low Net).
+// Scoring engine for per-round formats, USGA Course Handicap (Rating/Slope),
+// multi-team pairings (up to 12 teams / 24 golfers), Team Cup (Match Points & Field Low Net),
+// and Individual Champion (Low Net).
 
 export const ROUND_FORMATS = [
   {
@@ -64,6 +65,40 @@ export function getFormatById(formatId) {
   return ROUND_FORMATS.find((f) => f.id === formatId) || ROUND_FORMATS[0];
 }
 
+/**
+ * Computes USGA/WHS Course Handicap from a player's Handicap Index and the round's tee box:
+ *   CH = round(HandicapIndex * (Slope / 113) + (CourseRating - Par))
+ * Falls back to rounded Handicap Index if Rating/Slope is missing or useCourseHandicap is false.
+ */
+export function calculateCourseHandicap(
+  handicapIndex,
+  courseOrTee = null,
+  parTotal = null,
+  useCourseHandicap = true
+) {
+  const index = Number(handicapIndex);
+  if (!Number.isFinite(index)) return 0;
+  if (!useCourseHandicap || !courseOrTee) return Math.round(index);
+
+  const slope = Number(courseOrTee.slope ?? courseOrTee.slopeRating);
+  const rating = Number(courseOrTee.rating ?? courseOrTee.courseRating);
+  if (!Number.isFinite(slope) || slope <= 0) {
+    return Math.round(index);
+  }
+
+  const computedPar =
+    Number(parTotal) ||
+    Number(courseOrTee.parTotal) ||
+    (Array.isArray(courseOrTee.holes) && courseOrTee.holes.length > 0
+      ? courseOrTee.holes.reduce((sum, h) => sum + (Number(h?.par) || 4), 0)
+      : 72);
+
+  if (Number.isFinite(rating) && rating > 0) {
+    return Math.round(index * (slope / 113) + (rating - computedPar));
+  }
+  return Math.round(index * (slope / 113));
+}
+
 export function getStrokesForHole(playingHandicap, strokeIndex) {
   const hcp = Math.round(Number(playingHandicap) || 0);
   const si = Number(strokeIndex) || 18;
@@ -111,9 +146,15 @@ function getHoleStrokeIndex(holes, holeIndex) {
   return Number(h?.strokeIndex ?? h?.si ?? h?.handicap) || holeIndex + 1;
 }
 
-function getPlayerHandicap(playersById, playerId) {
+function getPlayerCourseHandicap(playersById, playerId, course, holes, useCourseHandicap = true) {
   const p = playersById?.[playerId];
-  return Number(p?.handicap ?? p?.hcp ?? 0);
+  const rawIndex = Number(p?.handicap ?? p?.hcp ?? 0);
+  const parTotal =
+    Number(course?.parTotal) ||
+    (Array.isArray(holes) && holes.length > 0
+      ? holes.reduce((s, h) => s + (Number(h?.par) || 4), 0)
+      : 72);
+  return calculateCourseHandicap(rawIndex, course, parTotal, useCourseHandicap);
 }
 
 function inferSideTeamId(sideIds, playersById, explicitTeamId) {
@@ -134,7 +175,9 @@ export function evaluateMatch(match, formatId, context) {
     playersById = {},
     scoresByPlayerId = {},
     holes = [],
+    course = null,
     useNet = true,
+    useCourseHandicap = true,
     strokesOffLowMan = false,
   } = context || {};
 
@@ -145,26 +188,30 @@ export function evaluateMatch(match, formatId, context) {
   const pointsValue = Number(match?.pointsValue ?? format.defaultPoints) || 1;
   const allMatchPlayers = [...sideA, ...sideB];
 
-  const rawHcps = {};
+  const courseHcps = {};
   allMatchPlayers.forEach((pid) => {
-    rawHcps[pid] = getPlayerHandicap(playersById, pid);
+    courseHcps[pid] = getPlayerCourseHandicap(playersById, pid, course, holes, useCourseHandicap);
   });
 
   const lowManHcp =
     strokesOffLowMan && allMatchPlayers.length > 0
-      ? Math.min(...allMatchPlayers.map((pid) => rawHcps[pid]))
+      ? Math.min(...allMatchPlayers.map((pid) => courseHcps[pid]))
       : 0;
 
   const playingHcp = {};
   allMatchPlayers.forEach((pid) => {
-    playingHcp[pid] = useNet ? Math.max(0, rawHcps[pid] - lowManHcp) : 0;
+    playingHcp[pid] = useNet
+      ? strokesOffLowMan
+        ? Math.max(0, courseHcps[pid] - lowManHcp)
+        : courseHcps[pid]
+      : 0;
   });
 
   const sideAScrambleHcp = useNet
-    ? getScrambleTeamHandicap(sideA.map((pid) => rawHcps[pid]))
+    ? getScrambleTeamHandicap(sideA.map((pid) => courseHcps[pid]))
     : 0;
   const sideBScrambleHcp = useNet
-    ? getScrambleTeamHandicap(sideB.map((pid) => rawHcps[pid]))
+    ? getScrambleTeamHandicap(sideB.map((pid) => courseHcps[pid]))
     : 0;
 
   const holeResults = [];
@@ -453,7 +500,6 @@ export function createDefaultGroupsForTeams(teams = [], players = [], formatId =
     );
   }
 
-  // Multi-team (3+ teams, e.g. Teams of 2 or Teams of 4): pair teams head-to-head
   const format = getFormatById(formatId);
   const defaultInd = Boolean(format.defaultCountsForIndividual);
   const orderedTeams = shuffle ? shuffleList(teams) : [...teams];
@@ -502,6 +548,8 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
     teams = [],
     scoresByRoundId = {},
     holesByRoundId = {},
+    courseByRoundId = {},
+    useCourseHandicap = true,
     fallbackHoles = [],
   } = context;
 
@@ -529,7 +577,6 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
     };
   });
 
-  // Initialize multi-team stats
   const teamStatsById = {};
   (teams || []).forEach((t) => {
     if (!t?.id) return;
@@ -559,14 +606,17 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
   (rounds || []).forEach((round, rIdx) => {
     const rId = round?.id ?? String(rIdx);
     const scoresByPlayerId = scoresByRoundId[rId] || {};
-    const holes = holesByRoundId[rId] || fallbackHoles;
+    const roundCourse = courseByRoundId[rId] || null;
+    const holes = holesByRoundId[rId] || roundCourse?.holes || fallbackHoles;
     const useNet = round?.useNet !== false;
 
     const rSummary = summarizeRound(round, {
       playersById,
       scoresByPlayerId,
       holes,
+      course: roundCourse,
       useNet,
+      useCourseHandicap,
     });
 
     teamATotalPoints += rSummary.teamAPoints;
@@ -603,12 +653,13 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       });
     });
 
-    // Accumulate Field Low Net per team (Best Ball / Scramble Net per hole)
+    // Accumulate Field Low Net per team (Best Ball / Scramble Net per hole using Course Handicap)
     Object.values(teamStatsById).forEach((tStat) => {
       if (!tStat.members.length) return;
-      const scrambleHcp = useNet
-        ? getScrambleTeamHandicap(tStat.members.map((m) => m.handicap ?? m.hcp ?? 0))
-        : 0;
+      const memberCourseHcps = tStat.members.map((m) =>
+        getPlayerCourseHandicap(playersById, m.id, roundCourse, holes, useCourseHandicap)
+      );
+      const scrambleHcp = useNet ? getScrambleTeamHandicap(memberCourseHcps) : 0;
 
       for (let i = 0; i < 18; i++) {
         const par = getHolePar(holes, i);
@@ -629,11 +680,11 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
         } else {
           const netVals = [];
           const grossVals = [];
-          tStat.members.forEach((m) => {
+          tStat.members.forEach((m, mIdx) => {
             const g = getHoleGross(scoresByPlayerId[m.id], i);
             if (g === null) return;
             grossVals.push(g);
-            const strokes = useNet ? getStrokesForHole(m.handicap ?? m.hcp ?? 0, si) : 0;
+            const strokes = useNet ? getStrokesForHole(memberCourseHcps[mIdx], si) : 0;
             netVals.push(g - strokes);
           });
           if (netVals.length === 0) continue;
@@ -672,14 +723,20 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
 
             if (!strokeCountedThisRound.has(pid)) {
               strokeCountedThisRound.add(pid);
-              const hcp = getPlayerHandicap(playersById, pid);
+              const courseHcp = getPlayerCourseHandicap(
+                playersById,
+                pid,
+                roundCourse,
+                holes,
+                useCourseHandicap
+              );
               let playedInRound = 0;
               for (let i = 0; i < 18; i++) {
                 const gross = getHoleGross(scoresByPlayerId[pid], i);
                 if (gross === null) continue;
                 const par = getHolePar(holes, i);
                 const si = getHoleStrokeIndex(holes, i);
-                const net = gross - getStrokesForHole(hcp, si);
+                const net = gross - getStrokesForHole(courseHcp, si);
                 playedInRound += 1;
                 stat.holesPlayed += 1;
                 stat.grossTotal += gross;
