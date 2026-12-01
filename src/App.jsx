@@ -30,7 +30,8 @@ import {
   Calendar,
   Camera,
   ExternalLink,
-  Eye
+  Eye,
+  WifiOff
 } from 'lucide-react';
 import { auth, db, publicCol, publicDoc, userPrefDoc } from './firebase';
 import RoundMatches from './RoundMatches';
@@ -121,6 +122,10 @@ export default function App() {
 
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('connecting');
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [hasPendingWrites, setHasPendingWrites] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
   const seedingRef = useRef(false);
 
@@ -182,6 +187,25 @@ export default function App() {
     }, 2800);
   };
 
+  // 0. Network Online / Offline Detection for Dead-Zone Protection
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setIsOnline(true);
+      showToast('Back online — syncing any saved scores');
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      showToast('Offline mode — scores will save locally and sync automatically', 'info');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   // 1. Firebase Auth
   useEffect(() => {
     const initAuth = async () => {
@@ -201,7 +225,7 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // 2. Real-Time Firestore Listeners
+  // 2. Real-Time Firestore Listeners (with offline cache & pending-write tracking)
   useEffect(() => {
     if (!user) return;
 
@@ -255,7 +279,8 @@ export default function App() {
     const unsubEvents = onSnapshot(
       publicCol('golf_events'),
       (snap) => {
-        if (snap.empty && !seedingRef.current) {
+        // Avoid seeding if the snapshot is empty only because we're offline before initial cache sync
+        if (snap.empty && !snap.metadata.fromCache && !seedingRef.current) {
           seedIfEmpty();
           return;
         }
@@ -276,12 +301,14 @@ export default function App() {
 
     const unsubScores = onSnapshot(
       publicCol('golf_scores'),
+      { includeMetadataChanges: true },
       (snap) => {
         const nextMap = {};
         snap.docs.forEach((d) => {
           nextMap[d.id] = d.data();
         });
         setScoresMap(nextMap);
+        setHasPendingWrites(Boolean(snap.metadata.hasPendingWrites));
       },
       (err) => console.error('Scores listener error:', err)
     );
@@ -487,48 +514,51 @@ export default function App() {
       [docId]: { ...(prev[docId] || {}), [holeKey]: nextVal }
     }));
 
+    const term = getScoreTerm(nextVal, hole.par);
+    const actId = `act_${activeEvent.id}_${activeRound.id}_${rosterPlayer.playerId}_h${hole.number}`;
+    const msg =
+      nextVal - hole.par <= -1
+        ? `${rosterPlayer.name} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
+        : `${rosterPlayer.name} scored ${nextVal} (${term}) on Hole ${hole.number}`;
+
     try {
-      await setDoc(
-        publicDoc('golf_scores', docId),
-        {
+      await Promise.all([
+        setDoc(
+          publicDoc('golf_scores', docId),
+          {
+            eventId: activeEvent.id,
+            roundId: activeRound.id,
+            playerId: rosterPlayer.playerId,
+            [holeKey]: nextVal,
+            updatedAt: Date.now(),
+            updatedBy: playingAsPlayer?.name || 'Player'
+          },
+          { merge: true }
+        ),
+        setDoc(publicDoc('golf_activity', actId), {
           eventId: activeEvent.id,
           roundId: activeRound.id,
           playerId: rosterPlayer.playerId,
-          [holeKey]: nextVal,
-          updatedAt: Date.now(),
-          updatedBy: playingAsPlayer?.name || 'Player'
-        },
-        { merge: true }
-      );
+          playerName: rosterPlayer.name,
+          holeNumber: hole.number,
+          gross: nextVal,
+          par: hole.par,
+          term,
+          message: msg,
+          createdAt: Date.now()
+        })
+      ]);
 
       setOptimisticScores((prev) => {
         const copy = { ...prev };
         if (copy[docId]) delete copy[docId][holeKey];
         return copy;
       });
-
-      const term = getScoreTerm(nextVal, hole.par);
-      const actId = `act_${activeEvent.id}_${activeRound.id}_${rosterPlayer.playerId}_h${hole.number}`;
-      const msg =
-        nextVal - hole.par <= -1
-          ? `${rosterPlayer.name} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
-          : `${rosterPlayer.name} scored ${nextVal} (${term}) on Hole ${hole.number}`;
-
-      await setDoc(publicDoc('golf_activity', actId), {
-        eventId: activeEvent.id,
-        roundId: activeRound.id,
-        playerId: rosterPlayer.playerId,
-        playerName: rosterPlayer.name,
-        holeNumber: hole.number,
-        gross: nextVal,
-        par: hole.par,
-        term,
-        message: msg,
-        createdAt: Date.now()
-      });
     } catch (err) {
       console.error('Score update failed:', err);
-      showToast('Sync error — retrying...', 'error');
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        showToast('Sync error — retrying...', 'error');
+      }
     }
   };
 
@@ -559,6 +589,11 @@ export default function App() {
         },
         { merge: true }
       );
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        if (copy[docId]) delete copy[docId][holeKey];
+        return copy;
+      });
     } catch (err) {
       console.error('Clear score error:', err);
     }
@@ -602,9 +637,13 @@ export default function App() {
     });
 
     if (count > 0) {
+      showToast(
+        isOnline
+          ? `Set ${count} blank score${count > 1 ? 's' : ''} to Par (${hole.par})`
+          : `Saved ${count} Par${count > 1 ? 's' : ''} locally (will sync when online)`
+      );
       try {
         await batch.commit();
-        showToast(`Set ${count} blank score${count > 1 ? 's' : ''} to Par (${hole.par})`);
       } catch (err) {
         console.error('Fill pars error:', err);
       }
@@ -620,7 +659,9 @@ export default function App() {
       });
     } catch (err) {
       console.error('Update event error:', err);
-      showToast('Failed to save changes', 'error');
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        showToast('Failed to save changes', 'error');
+      }
     }
   };
 
@@ -1371,6 +1412,13 @@ export default function App() {
       return next;
     });
 
+    const term = getScoreTerm(nextVal, hole.par);
+    const actId = `act_${activeEvent.id}_${activeRound.id}_${pair.key}_h${hole.number}`;
+    const msg =
+      nextVal - hole.par <= -1
+        ? `${pair.label} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
+        : `${pair.label} scored ${nextVal} (${term}) on Hole ${hole.number}`;
+
     try {
       const batch = writeBatch(db);
       pair.playerIds.forEach((pid) => {
@@ -1388,25 +1436,7 @@ export default function App() {
           { merge: true }
         );
       });
-      await batch.commit();
-
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        pair.playerIds.forEach((pid) => {
-          const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-          if (copy[docId]) delete copy[docId][holeKey];
-        });
-        return copy;
-      });
-
-      const term = getScoreTerm(nextVal, hole.par);
-      const actId = `act_${activeEvent.id}_${activeRound.id}_${pair.key}_h${hole.number}`;
-      const msg =
-        nextVal - hole.par <= -1
-          ? `${pair.label} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
-          : `${pair.label} scored ${nextVal} (${term}) on Hole ${hole.number}`;
-
-      await setDoc(publicDoc('golf_activity', actId), {
+      batch.set(publicDoc('golf_activity', actId), {
         eventId: activeEvent.id,
         roundId: activeRound.id,
         playerId: pair.playerIds[0],
@@ -1418,9 +1448,21 @@ export default function App() {
         message: msg,
         createdAt: Date.now()
       });
+      await batch.commit();
+
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        pair.playerIds.forEach((pid) => {
+          const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          if (copy[docId]) delete copy[docId][holeKey];
+        });
+        return copy;
+      });
     } catch (err) {
       console.error('Pair score update failed:', err);
-      showToast('Sync error — retrying...', 'error');
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        showToast('Sync error — retrying...', 'error');
+      }
     }
   };
 
@@ -1459,6 +1501,15 @@ export default function App() {
         );
       });
       await batch.commit();
+
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        pair.playerIds.forEach((pid) => {
+          const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          if (copy[docId]) delete copy[docId][holeKey];
+        });
+        return copy;
+      });
     } catch (err) {
       console.error('Clear pair score error:', err);
     }
@@ -1497,9 +1548,13 @@ export default function App() {
     });
 
     if (count > 0) {
+      showToast(
+        isOnline
+          ? `Set ${count} blank pair${count > 1 ? 's' : ''} to Par (${hole.par})`
+          : `Saved ${count} pair Par${count > 1 ? 's' : ''} locally (will sync when online)`
+      );
       try {
         await batch.commit();
-        showToast(`Set ${count} blank pair${count > 1 ? 's' : ''} to Par (${hole.par})`);
       } catch (err) {
         console.error('Fill pair pars error:', err);
       }
@@ -1651,11 +1706,15 @@ export default function App() {
             className={`flex items-center gap-2 px-4 py-2.5 rounded-full shadow-xl text-sm font-semibold border ${
               toast.type === 'error'
                 ? 'bg-red-900 text-white border-red-700'
+                : toast.type === 'info'
+                ? 'bg-amber-900 text-white border-amber-600'
                 : `${theme.headerBg} text-white ${theme.headerBorder}`
             }`}
           >
             {toast.type === 'error' ? (
               <AlertCircle className="w-4 h-4 text-red-300" />
+            ) : toast.type === 'info' ? (
+              <WifiOff className="w-4 h-4 text-amber-300" />
             ) : (
               <CheckCircle2 className={`w-4 h-4 ${theme.accentText}`} />
             )}
@@ -1672,14 +1731,28 @@ export default function App() {
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/25 border border-white/10 font-semibold">
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    syncStatus === 'live'
+                    !isOnline
+                      ? 'bg-amber-400'
+                      : hasPendingWrites
+                      ? 'bg-sky-400 animate-pulse'
+                      : syncStatus === 'live'
                       ? 'bg-emerald-400 animate-pulse'
                       : syncStatus === 'error'
                       ? 'bg-red-400'
                       : 'bg-amber-400 animate-pulse'
                   }`}
                 />
-                {syncStatus === 'live' ? 'Live Sync On' : syncStatus === 'error' ? 'Reconnecting' : 'Syncing...'}
+                {!isOnline
+                  ? hasPendingWrites
+                    ? 'Offline · Saved Locally'
+                    : 'Offline Mode'
+                  : hasPendingWrites
+                  ? 'Syncing Scores...'
+                  : syncStatus === 'live'
+                  ? 'Live Sync On'
+                  : syncStatus === 'error'
+                  ? 'Reconnecting'
+                  : 'Syncing...'}
               </span>
               {!isSpectator && (
                 <span className="hidden sm:inline text-white/60 font-mono">
@@ -1787,6 +1860,18 @@ export default function App() {
           </nav>
         </div>
       </header>
+
+      {/* OFFLINE DEAD-ZONE BANNER */}
+      {!isOnline && (
+        <div className="bg-amber-100 border-b border-amber-300 text-amber-950 px-3 py-2 text-xs font-medium">
+          <div className="max-w-4xl mx-auto flex items-center justify-center gap-2 text-center">
+            <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>
+              <strong>Dead-Zone Protection Active:</strong> Keep entering scores as normal — they&apos;re saved on this device and will sync automatically once signal returns.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* MAIN CONTENT */}
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4">
