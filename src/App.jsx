@@ -345,10 +345,16 @@ export default function App() {
     };
   }, [user]);
 
+  const playableEvents = useMemo(
+    () => events.filter((e) => !e.isHistorical),
+    [events]
+  );
+
   useEffect(() => {
-    if (!events.length) return;
+    const candidates = playableEvents.length > 0 ? playableEvents : events;
+    if (!candidates.length) return;
     if (urlParams.code) {
-      const matchedByCode = events.find(
+      const matchedByCode = candidates.find(
         (e) => (e.joinCode || '').toUpperCase() === urlParams.code
       );
       if (matchedByCode && activeEventId !== matchedByCode.id) {
@@ -356,15 +362,15 @@ export default function App() {
         return;
       }
     }
-    if (activeEventId && events.some((e) => e.id === activeEventId)) return;
+    if (activeEventId && candidates.some((e) => e.id === activeEventId)) return;
     const savedId = userPrefs.lastEventId;
-    if (savedId && events.some((e) => e.id === savedId)) {
+    if (savedId && candidates.some((e) => e.id === savedId)) {
       setActiveEventId(savedId);
     } else {
-      const liveEv = events.find((e) => e.status === 'active') || events[0];
+      const liveEv = candidates.find((e) => e.status === 'active') || candidates[0];
       setActiveEventId(liveEv.id);
     }
-  }, [events, activeEventId, userPrefs.lastEventId, urlParams.code]);
+  }, [playableEvents, events, activeEventId, userPrefs.lastEventId, urlParams.code]);
 
   useEffect(() => {
     if (isSpectator && activeTab !== 'leaderboard' && activeTab !== 'matches') {
@@ -373,8 +379,12 @@ export default function App() {
   }, [isSpectator, activeTab]);
 
   const activeEvent = useMemo(
-    () => events.find((e) => e.id === activeEventId) || events[0] || null,
-    [events, activeEventId]
+    () =>
+      playableEvents.find((e) => e.id === activeEventId) ||
+      playableEvents[0] ||
+      events[0] ||
+      null,
+    [playableEvents, events, activeEventId]
   );
 
   const useCourseHandicap = activeEvent?.useCourseHandicap !== false;
@@ -1219,6 +1229,59 @@ export default function App() {
       championSummary: { winnerName, winningTeamName, winningScoreLabel }
     });
     showToast(`Crowned ${winnerName} as ${activeEvent.name} Champion!`);
+  };
+
+  const handleAddPastChampion = async ({
+    name,
+    year,
+    eventType,
+    winnerName,
+    winningTeamName,
+    winningScoreLabel
+  }) => {
+    if (!user || !name?.trim() || !winnerName?.trim()) return false;
+    const id = `hist_${Date.now()}`;
+    const parsedYear = Number(year) || new Date().getFullYear();
+    const record = {
+      id,
+      name: name.trim(),
+      year: parsedYear,
+      eventType: eventType || 'heater',
+      status: 'completed',
+      isHistorical: true,
+      joinCode: '',
+      teamMode: winningTeamName?.trim() ? 'teams' : 'individual',
+      teams: [],
+      roster: [],
+      rounds: [],
+      championSummary: {
+        winnerName: winnerName.trim(),
+        winningTeamName: winningTeamName?.trim() || '',
+        winningScoreLabel: winningScoreLabel?.trim() || ''
+      },
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    try {
+      await setDoc(publicDoc('golf_events', id), record);
+      showToast(`Added ${record.name} to Hall of Fame!`);
+      return true;
+    } catch (err) {
+      console.error('Add past champion error:', err);
+      showToast('Failed to save past champion', 'error');
+      return false;
+    }
+  };
+
+  const handleDeletePastChampion = async (eventId) => {
+    if (!user || !eventId) return;
+    try {
+      await deleteDoc(publicDoc('golf_events', eventId));
+      showToast('Removed past champion entry');
+    } catch (err) {
+      console.error('Delete past champion error:', err);
+      showToast('Failed to remove entry', 'error');
+    }
   };
 
   const eventActivities = useMemo(() => {
@@ -2157,6 +2220,8 @@ export default function App() {
             applyQuickTemplate={applyQuickTemplate}
             handleSelectEvent={handleSelectEvent}
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
+            handleAddPastChampion={handleAddPastChampion}
+            handleDeletePastChampion={handleDeletePastChampion}
             updateActiveEventDoc={updateActiveEventDoc}
             updateActiveRoundFields={updateActiveRoundFields}
             handleSetActiveRound={handleSetActiveRound}
@@ -2217,7 +2282,7 @@ export default function App() {
       <AppModals
         theme={theme}
         user={user}
-        events={events}
+        events={playableEvents}
         activeEvent={activeEvent}
         activeRound={activeRound}
         activeCourse={activeCourse}
