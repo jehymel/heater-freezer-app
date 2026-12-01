@@ -40,6 +40,7 @@ import SetupTab from './SetupTab';
 import AppModals from './AppModals';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
+  calculateCourseHandicap,
   getScrambleTeamHandicap,
   getStrokesForHole,
   summarizeEventChampionships
@@ -65,11 +66,24 @@ import {
 
 function resolveCourseForRound(course, teeId) {
   if (!course) {
-    return { id: 'default', name: 'Standard Par 72', tees: 'Member Tees', holes: DEFAULT_PAR72_HOLES };
+    return {
+      id: 'default',
+      name: 'Standard Par 72',
+      tees: 'Member Tees',
+      parTotal: 72,
+      rating: '',
+      slope: '',
+      holes: DEFAULT_PAR72_HOLES
+    };
   }
   const teeBoxes = Array.isArray(course.teeBoxes) ? course.teeBoxes : [];
   const selectedTee = teeBoxes.find((t) => t.id === teeId) || teeBoxes[0] || null;
-  if (!selectedTee) return course;
+  if (!selectedTee) {
+    const holes = course.holes || DEFAULT_PAR72_HOLES;
+    const parTotal =
+      Number(course.parTotal) || holes.reduce((s, h) => s + (Number(h?.par) || 4), 0);
+    return { ...course, parTotal, holes };
+  }
 
   const baseHoles =
     selectedTee.usesWomensCard && Array.isArray(course.womensHoles) && course.womensHoles.length === 18
@@ -81,10 +95,14 @@ function resolveCourseForRound(course, teeId) {
     ...h,
     yardage: Number(holeYardages[idx]) > 0 ? Number(holeYardages[idx]) : h.yardage ?? null
   }));
+  const parTotal = resolvedHoles.reduce((s, h) => s + (Number(h?.par) || 4), 0);
 
   return {
     ...course,
     tees: selectedTee.label || selectedTee.name || course.tees,
+    rating: selectedTee.rating ?? course.rating ?? '',
+    slope: selectedTee.slope ?? course.slope ?? '',
+    parTotal,
     holes: resolvedHoles
   };
 }
@@ -331,6 +349,8 @@ export default function App() {
     () => events.find((e) => e.id === activeEventId) || events[0] || null,
     [events, activeEventId]
   );
+
+  const useCourseHandicap = activeEvent?.useCourseHandicap !== false;
 
   useEffect(() => {
     if (!activeEvent?.rounds?.length) return;
@@ -630,10 +650,11 @@ export default function App() {
     e.preventDefault();
     if (!user || !newMasterPlayerName.trim()) return;
     const id = `pl_${Date.now()}`;
+    const parsedIndex = Math.max(-10, Math.min(54, Number(newMasterPlayerHcp) || 0));
     const newPlayer = {
       id,
       name: newMasterPlayerName.trim(),
-      defaultHandicap: Math.max(-10, Math.min(54, Number(newMasterPlayerHcp) || 0)),
+      defaultHandicap: Math.round(parsedIndex * 10) / 10,
       nickname: newMasterPlayerNick.trim(),
       createdAt: Date.now()
     };
@@ -854,6 +875,7 @@ export default function App() {
       joinCode: generateJoinCode(createEventForm.name, year),
       teamMode: createEventForm.teamMode,
       teamScoringMode: 'match_points',
+      useCourseHandicap: true,
       teams,
       roster,
       rounds,
@@ -1033,14 +1055,23 @@ export default function App() {
     return byRound;
   }, [activeEvent, effectiveScoresMap]);
 
+  const courseByRoundId = useMemo(() => {
+    if (!activeEvent) return {};
+    const map = {};
+    (activeEvent.rounds || []).forEach((r) => {
+      map[r.id] = resolveCourseForRound(coursesById[r.courseId], r.teeId);
+    });
+    return map;
+  }, [activeEvent, coursesById]);
+
   const holesByRoundId = useMemo(() => {
     if (!activeEvent) return {};
     const map = {};
     (activeEvent.rounds || []).forEach((r) => {
-      map[r.id] = resolveCourseForRound(coursesById[r.courseId], r.teeId).holes || DEFAULT_PAR72_HOLES;
+      map[r.id] = courseByRoundId[r.id]?.holes || DEFAULT_PAR72_HOLES;
     });
     return map;
-  }, [activeEvent, coursesById]);
+  }, [activeEvent, courseByRoundId]);
 
   const championshipSummary = useMemo(() => {
     if (!activeEvent) {
@@ -1060,9 +1091,19 @@ export default function App() {
       teams: matchTeams,
       scoresByRoundId,
       holesByRoundId,
+      courseByRoundId,
+      useCourseHandicap,
       fallbackHoles: DEFAULT_PAR72_HOLES
     });
-  }, [activeEvent, matchPlayers, matchTeams, scoresByRoundId, holesByRoundId]);
+  }, [
+    activeEvent,
+    matchPlayers,
+    matchTeams,
+    scoresByRoundId,
+    holesByRoundId,
+    courseByRoundId,
+    useCourseHandicap
+  ]);
 
   const fallbackNetStandings = useMemo(() => {
     if (!activeEvent?.roster?.length) return [];
@@ -1076,8 +1117,15 @@ export default function App() {
         let parThru = 0;
         let thru = 0;
         nonScrambleRounds.forEach((r) => {
-          const crs = resolveCourseForRound(coursesById[r.courseId], r.teeId);
-          const st = calculatePlayerRoundStats(rp, activeEvent.id, r, crs, effectiveScoresMap);
+          const crs = courseByRoundId[r.id] || resolveCourseForRound(coursesById[r.courseId], r.teeId);
+          const st = calculatePlayerRoundStats(
+            rp,
+            activeEvent.id,
+            r,
+            crs,
+            effectiveScoresMap,
+            useCourseHandicap
+          );
           grossTotal += st.grossTotal;
           netTotal += st.netTotal;
           parThru += st.parThru;
@@ -1097,7 +1145,7 @@ export default function App() {
         if (a.thru === 0 && b.thru === 0) return a.player.name.localeCompare(b.player.name);
         return (a.netToPar ?? 999) - (b.netToPar ?? 999);
       });
-  }, [activeEvent, coursesById, effectiveScoresMap]);
+  }, [activeEvent, courseByRoundId, coursesById, effectiveScoresMap, useCourseHandicap]);
 
   const handleCompleteAndCrownChampion = async () => {
     if (!activeEvent) return;
@@ -1203,6 +1251,14 @@ export default function App() {
           if (members.length === 0) return;
           const inferredTeamId = explicitTeamId || members.find((m) => m.teamId)?.teamId;
           const team = (inferredTeamId && teamsById[inferredTeamId]) || fallbackTeam;
+          const memberCourseHcps = members.map((m) =>
+            calculateCourseHandicap(
+              m.handicap,
+              activeCourse,
+              activeCourse?.parTotal,
+              useCourseHandicap
+            )
+          );
           cards.push({
             key: `${groupId}-${match.id || mIdx}-${sideKey}`,
             groupId,
@@ -1212,13 +1268,22 @@ export default function App() {
             players: members,
             playerIds: members.map((m) => m.playerId),
             label: members.map((m) => m.name).join(' & '),
-            teamHcp: getScrambleTeamHandicap(members.map((m) => m.handicap))
+            teamHcp: getScrambleTeamHandicap(memberCourseHcps)
           });
         });
       });
     });
     return cards;
-  }, [activeEvent, activeRound, isCaptainsChoiceRound, matchTeams, matchTeamA, matchTeamB]);
+  }, [
+    activeEvent,
+    activeRound,
+    activeCourse,
+    useCourseHandicap,
+    isCaptainsChoiceRound,
+    matchTeams,
+    matchTeamA,
+    matchTeamB
+  ]);
 
   const filteredPairCards = useMemo(() => {
     if (!isCaptainsChoiceRound) return [];
@@ -1852,6 +1917,8 @@ export default function App() {
               players={matchPlayers}
               scoresByRoundId={scoresByRoundId}
               holesByRoundId={holesByRoundId}
+              courseByRoundId={courseByRoundId}
+              useCourseHandicap={useCourseHandicap}
               fallbackHoles={DEFAULT_PAR72_HOLES}
               onSelectPlayer={(playerId) => setModalPlayerId(playerId)}
               activeRoundName={activeRound.name}
@@ -1934,6 +2001,8 @@ export default function App() {
               players={matchPlayers}
               scoresByPlayerId={scoresByRoundId[activeRound.id] || {}}
               holes={activeCourse.holes || DEFAULT_PAR72_HOLES}
+              course={activeCourse}
+              useCourseHandicap={useCourseHandicap}
               canEdit={!isSpectator && commissionerUnlocked}
               isSpectator={isSpectator}
               onUpdateRound={(patch) =>
@@ -1975,6 +2044,7 @@ export default function App() {
             setActiveTab={setActiveTab}
             canEditScores={canEditActiveRoundScores}
             commissionerUnlocked={commissionerUnlocked}
+            useCourseHandicap={useCourseHandicap}
             liveRound={liveRound}
             onJumpToLiveRound={() => {
               if (liveRound) {
