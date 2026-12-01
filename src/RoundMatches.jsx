@@ -1,6 +1,6 @@
 // src/RoundMatches.jsx
-// Per-round format selector, multi-team foursome/pairing builder, Individual Championship toggles,
-// live match scoreboard, and clean read-only Spectator Mode.
+// Per-round format selector, multi-team foursome/pairing builder, USGA Course Handicap support,
+// Individual Championship toggles, live match scoreboard, and clean read-only Spectator Mode.
 
 import React, { useMemo, useState } from 'react';
 import {
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   ROUND_FORMATS,
+  calculateCourseHandicap,
   createDefaultGroupsForTeams,
   getFormatById,
   getScrambleTeamHandicap,
@@ -103,6 +104,8 @@ export default function RoundMatches({
   players = [],
   scoresByPlayerId = {},
   holes = [],
+  course = null,
+  useCourseHandicap = true,
   canEdit = true,
   isSpectator = false,
   onUpdateRound,
@@ -140,6 +143,11 @@ export default function RoundMatches({
     return map;
   }, [players]);
 
+  const getPlayerCH = (player) => {
+    const raw = player?.handicap ?? player?.hcp ?? 0;
+    return calculateCourseHandicap(raw, course, course?.parTotal, useCourseHandicap);
+  };
+
   const { teamAPlayers, teamBPlayers } = useMemo(() => {
     const aList = players.filter((p) => (p.teamId ?? p.team) === teamA.id);
     const bList = players.filter((p) => (p.teamId ?? p.team) === teamB.id);
@@ -162,10 +170,23 @@ export default function RoundMatches({
           playersById,
           scoresByPlayerId,
           holes,
+          course,
           useNet,
+          useCourseHandicap,
         }
       ),
-    [round, activeFormatId, groups, strokesOffLowMan, playersById, scoresByPlayerId, holes, useNet]
+    [
+      round,
+      activeFormatId,
+      groups,
+      strokesOffLowMan,
+      playersById,
+      scoresByPlayerId,
+      holes,
+      course,
+      useNet,
+      useCourseHandicap,
+    ]
   );
 
   const { duplicateIds, unassignedPlayers } = useMemo(() => {
@@ -360,13 +381,13 @@ export default function RoundMatches({
     }
     return sideIds.map((pid, idx) => {
       const p = playersById[pid];
-      const hcp = p?.handicap ?? p?.hcp ?? 0;
+      const ch = getPlayerCH(p);
       return (
         <span key={pid} className="inline-flex items-center gap-1">
           {idx > 0 && <span className="text-stone-400">&amp;</span>}
           <span className="font-semibold text-stone-800">{p?.name || 'Unknown'}</span>
           {useNet && !activeFormat.isScramble && (
-            <span className="text-[11px] text-stone-500">({hcp})</span>
+            <span className="text-[11px] text-stone-500">({ch})</span>
           )}
         </span>
       );
@@ -393,7 +414,7 @@ export default function RoundMatches({
               <optgroup key={t.id} label={t.name}>
                 {members.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({p.handicap ?? p.hcp ?? 0})
+                    {p.name} (CH {getPlayerCH(p)})
                   </option>
                 ))}
               </optgroup>
@@ -415,7 +436,7 @@ export default function RoundMatches({
         <optgroup label={sideKey === 'sideA' ? teamA.name : teamB.name}>
           {primaryList.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} ({p.handicap ?? p.hcp ?? 0})
+              {p.name} (CH {getPlayerCH(p)})
             </option>
           ))}
         </optgroup>
@@ -423,7 +444,7 @@ export default function RoundMatches({
           <optgroup label="Other Roster">
             {fallbackList.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} ({p.handicap ?? p.hcp ?? 0})
+                {p.name} (CH {getPlayerCH(p)})
               </option>
             ))}
           </optgroup>
@@ -451,7 +472,7 @@ export default function RoundMatches({
 
           <div className="flex items-center gap-2">
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-900 text-emerald-100 border border-emerald-700/60">
-              {useNet ? (strokesOffLowMan ? 'Net · Off Low' : 'Net · Full HCP') : 'Gross'}
+              {useNet ? (strokesOffLowMan ? 'Net · Off Low' : 'Net · Full CH') : 'Gross'}
             </span>
             {canEdit ? (
               <button
@@ -597,7 +618,7 @@ export default function RoundMatches({
 
             {useNet && activeFormat.isScramble && (
               <span className="text-xs text-stone-600">
-                Captain&apos;s Choice uses USGA 35% low + 15% high team handicap (Team Cup only).
+                Captain&apos;s Choice uses USGA 35% low + 15% high Course Handicap (Team Cup only).
               </span>
             )}
           </div>
@@ -862,14 +883,10 @@ export default function RoundMatches({
                   const sideBTeam = resolveSideTeam(res.sideB, res.sideBTeamId, teamB);
 
                   const sideAScrambleHcp = activeFormat.isScramble
-                    ? getScrambleTeamHandicap(
-                        res.sideA.map((pid) => playersById[pid]?.handicap ?? playersById[pid]?.hcp ?? 0)
-                      )
+                    ? getScrambleTeamHandicap(res.sideA.map((pid) => getPlayerCH(playersById[pid])))
                     : null;
                   const sideBScrambleHcp = activeFormat.isScramble
-                    ? getScrambleTeamHandicap(
-                        res.sideB.map((pid) => playersById[pid]?.handicap ?? playersById[pid]?.hcp ?? 0)
-                      )
+                    ? getScrambleTeamHandicap(res.sideB.map((pid) => getPlayerCH(playersById[pid])))
                     : null;
 
                   const displayStatus = res.statusText
