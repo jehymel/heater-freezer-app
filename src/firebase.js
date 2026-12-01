@@ -3,15 +3,15 @@
 
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, collection } from 'firebase/firestore';
-
 import {
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
-  // keep your existing imports (collection, doc, etc.) here
+  collection,
+  doc
 } from 'firebase/firestore';
+  // keep your existing imports (collection, doc, etc.) here
 
 const firebaseConfig =
   typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
