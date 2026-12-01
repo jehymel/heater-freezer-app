@@ -1,9 +1,12 @@
 // src/golfUtils.jsx
-// Shared golf scoring/handicap math, formatting helpers, badges, and 18-hole scorecard modal.
+// Shared golf scoring/handicap math (including USGA Course Handicap), formatting helpers, badges, and 18-hole scorecard modal.
 
 import React from 'react';
 import { Flame, Snowflake, Flag, X } from 'lucide-react';
+import { calculateCourseHandicap } from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
+
+export { calculateCourseHandicap };
 
 export function getStrokesOnHole(handicap, strokeIndex) {
   const hcp = Math.round(Number(handicap) || 0);
@@ -60,8 +63,22 @@ export function getHoleScoreFromMap(scoresMap, eventId, roundId, playerId, holeN
   return typeof val === 'number' ? val : null;
 }
 
-export function calculatePlayerRoundStats(rosterPlayer, eventId, round, course, scoresMap) {
+export function calculatePlayerRoundStats(
+  rosterPlayer,
+  eventId,
+  round,
+  course,
+  scoresMap,
+  useCourseHandicap = true
+) {
   const holes = course?.holes || DEFAULT_PAR72_HOLES;
+  const courseHcp = calculateCourseHandicap(
+    rosterPlayer.handicap,
+    course,
+    course?.parTotal,
+    useCourseHandicap
+  );
+
   let grossFront = 0;
   let grossBack = 0;
   let netFront = 0;
@@ -77,7 +94,7 @@ export function calculatePlayerRoundStats(rosterPlayer, eventId, round, course, 
     const gross = getHoleScoreFromMap(scoresMap, eventId, round.id, rosterPlayer.playerId, hole.number);
     grossByHole.push(gross);
     if (gross !== null) {
-      const strokes = getStrokesOnHole(rosterPlayer.handicap, hole.si);
+      const strokes = getStrokesOnHole(courseHcp, hole.si);
       const net = gross - strokes;
       netByHole.push(net);
       thru++;
@@ -99,6 +116,7 @@ export function calculatePlayerRoundStats(rosterPlayer, eventId, round, course, 
   const netTotal = netFront + netBack;
 
   return {
+    courseHandicap: courseHcp,
     thru,
     grossFront,
     grossBack,
@@ -237,7 +255,10 @@ export function EventTypeBadge({ type }) {
 export function PlayerScorecardModal({ rosterPlayer, event, round, course, scoresMap, team, theme, onClose }) {
   if (!rosterPlayer || !round) return null;
   const holes = course?.holes || DEFAULT_PAR72_HOLES;
-  const stats = calculatePlayerRoundStats(rosterPlayer, event.id, round, course, scoresMap);
+  const useCourseHcp = event?.useCourseHandicap !== false;
+  const stats = calculatePlayerRoundStats(rosterPlayer, event.id, round, course, scoresMap, useCourseHcp);
+  const courseHcp = stats.courseHandicap;
+  const hasRatingSlope = Number(course?.slope) > 0;
 
   const renderNine = (startIdx, title) => {
     const slice = holes.slice(startIdx, startIdx + 9);
@@ -287,7 +308,7 @@ export function PlayerScorecardModal({ rosterPlayer, event, round, course, score
                 <td className="py-2 px-2 text-left font-bold text-stone-800">Gross</td>
                 {slice.map((h, idx) => {
                   const g = stats.grossByHole[startIdx + idx];
-                  const strokes = getStrokesOnHole(rosterPlayer.handicap, h.si);
+                  const strokes = getStrokesOnHole(courseHcp, h.si);
                   return (
                     <td key={h.number} className="py-1.5 px-1">
                       <div className="flex flex-col items-center gap-0.5">
@@ -333,7 +354,7 @@ export function PlayerScorecardModal({ rosterPlayer, event, round, course, score
       >
         <div className={`${theme.headerBg} text-white px-5 py-4 flex items-center justify-between`}>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               {team && (
                 <span
                   className="w-3 h-3 rounded-full ring-2 ring-white/50"
@@ -342,11 +363,15 @@ export function PlayerScorecardModal({ rosterPlayer, event, round, course, score
               )}
               <h3 className="text-lg font-bold">{rosterPlayer.name}</h3>
               <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">
-                HCP {rosterPlayer.handicap}
+                {useCourseHcp && hasRatingSlope
+                  ? `CH ${courseHcp} (HI ${rosterPlayer.handicap})`
+                  : `HCP ${courseHcp}`}
               </span>
             </div>
             <p className="text-xs text-white/75 mt-0.5">
-              {round.name} • {course?.name || 'Course'} {team ? `• ${team.name}` : ''}
+              {round.name} • {course?.name || 'Course'}
+              {course?.tees ? ` · ${course.tees}` : ''}
+              {team ? ` • ${team.name}` : ''}
             </p>
           </div>
           <button
@@ -412,6 +437,7 @@ export function PlayerScorecardModal({ rosterPlayer, event, round, course, score
 }
 
 export const SCORECARD_HELPERS = {
+  calculateCourseHandicap,
   getHoleScoreFromMap,
   getStrokesOnHole,
   getModifiedStablefordPoints,
