@@ -26,7 +26,11 @@ import {
   Radio,
   Share2,
   UserCheck,
-  MapPin
+  MapPin,
+  Calendar,
+  Camera,
+  ExternalLink,
+  Eye
 } from 'lucide-react';
 import { auth, db, publicCol, publicDoc, userPrefDoc } from './firebase';
 import RoundMatches from './RoundMatches';
@@ -58,6 +62,7 @@ import {
   EventTypeBadge,
   SCORECARD_HELPERS
 } from './golfUtils';
+
 function resolveCourseForRound(course, teeId) {
   if (!course) {
     return { id: 'default', name: 'Standard Par 72', tees: 'Member Tees', holes: DEFAULT_PAR72_HOLES };
@@ -83,7 +88,19 @@ function resolveCourseForRound(course, teeId) {
     holes: resolvedHoles
   };
 }
+
 export default function App() {
+  const urlParams = useMemo(() => {
+    if (typeof window === 'undefined') return { isSpectator: false, code: '' };
+    const params = new URLSearchParams(window.location.search);
+    const spec = params.get('spectator');
+    return {
+      isSpectator: spec === '1' || spec === 'true',
+      code: (params.get('code') || '').trim().toUpperCase()
+    };
+  }, []);
+  const isSpectator = urlParams.isSpectator;
+
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('connecting');
   const [loadingData, setLoadingData] = useState(true);
@@ -285,6 +302,15 @@ export default function App() {
 
   useEffect(() => {
     if (!events.length) return;
+    if (urlParams.code) {
+      const matchedByCode = events.find(
+        (e) => (e.joinCode || '').toUpperCase() === urlParams.code
+      );
+      if (matchedByCode && activeEventId !== matchedByCode.id) {
+        setActiveEventId(matchedByCode.id);
+        return;
+      }
+    }
     if (activeEventId && events.some((e) => e.id === activeEventId)) return;
     const savedId = userPrefs.lastEventId;
     if (savedId && events.some((e) => e.id === savedId)) {
@@ -293,7 +319,13 @@ export default function App() {
       const liveEv = events.find((e) => e.status === 'active') || events[0];
       setActiveEventId(liveEv.id);
     }
-  }, [events, activeEventId, userPrefs.lastEventId]);
+  }, [events, activeEventId, userPrefs.lastEventId, urlParams.code]);
+
+  useEffect(() => {
+    if (isSpectator && activeTab !== 'leaderboard' && activeTab !== 'matches') {
+      setActiveTab('leaderboard');
+    }
+  }, [isSpectator, activeTab]);
 
   const activeEvent = useMemo(
     () => events.find((e) => e.id === activeEventId) || events[0] || null,
@@ -317,8 +349,8 @@ export default function App() {
     return activeEvent.rounds.find((r) => r.status === 'live') || null;
   }, [activeEvent]);
 
-  const canEditActiveRoundScores = commissionerUnlocked || activeRound?.status === 'live';
-  
+  const canEditActiveRoundScores = !isSpectator && (commissionerUnlocked || activeRound?.status === 'live');
+
   const coursesById = useMemo(() => {
     const map = {};
     courses.forEach((c) => {
@@ -666,7 +698,8 @@ export default function App() {
       console.error('Add course error:', err);
     }
   };
-const handleSaveScannedCourse = async ({ name, tees, teeBoxes = [], holes, womensHoles = [] }) => {
+
+  const handleSaveScannedCourse = async ({ name, tees, teeBoxes = [], holes, womensHoles = [] }) => {
     if (!user || !name.trim()) return;
     const id = `crs_${Date.now()}`;
     const parTotal = holes.reduce((s, h) => s + (Number(h.par) || 4), 0);
@@ -688,7 +721,8 @@ const handleSaveScannedCourse = async ({ name, tees, teeBoxes = [], holes, women
       showToast('Failed to save scanned course', 'error');
     }
   };
-const handleUpdateCourseMeta = async (courseId, fields) => {
+
+  const handleUpdateCourseMeta = async (courseId, fields) => {
     if (!user) return;
     try {
       await updateDoc(publicDoc('golf_courses', courseId), fields);
@@ -1042,7 +1076,7 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
         let parThru = 0;
         let thru = 0;
         nonScrambleRounds.forEach((r) => {
-          const crs = coursesById[r.courseId] || { holes: DEFAULT_PAR72_HOLES };
+          const crs = resolveCourseForRound(coursesById[r.courseId], r.teeId);
           const st = calculatePlayerRoundStats(rp, activeEvent.id, r, crs, effectiveScoresMap);
           grossTotal += st.grossTotal;
           netTotal += st.netTotal;
@@ -1491,6 +1525,31 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
     }
   };
 
+  const spectatorUrl = useMemo(() => {
+    if (typeof window === 'undefined' || !activeEvent) return '';
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const codeParam = activeEvent.joinCode
+      ? `&code=${encodeURIComponent(activeEvent.joinCode)}`
+      : '';
+    return `${base}?spectator=1${codeParam}`;
+  }, [activeEvent]);
+
+  const handleCopySpectatorLink = async () => {
+    if (!spectatorUrl) return;
+    try {
+      await navigator.clipboard.writeText(spectatorUrl);
+      showToast('Family Spectator Link copied!');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = spectatorUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Family Spectator Link copied!');
+    }
+  };
+
   if (loadingData || !activeEvent || !activeRound) {
     return (
       <div className="min-h-screen bg-[#0B3D2E] text-[#FBF9F2] flex flex-col items-center justify-center p-6 text-center">
@@ -1507,6 +1566,17 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
 
   const activeHole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[activeHoleIdx] || DEFAULT_PAR72_HOLES[0];
   const modalRosterPlayer = (activeEvent.roster || []).find((p) => p.playerId === modalPlayerId);
+
+  const navTabs = [
+    { id: 'leaderboard', label: 'Board', icon: Trophy },
+    { id: 'matches', label: 'Matches', icon: Shield },
+    ...(!isSpectator
+      ? [
+          { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
+          { id: 'setup', label: 'Events & Setup', mobileLabel: 'Events', icon: Settings }
+        ]
+      : [])
+  ];
 
   return (
     <div className={`min-h-screen ${theme.surfaceBg} text-[#1C2421] pb-24 sm:pb-12 font-sans`}>
@@ -1546,38 +1616,47 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
                 />
                 {syncStatus === 'live' ? 'Live Sync On' : syncStatus === 'error' ? 'Reconnecting' : 'Syncing...'}
               </span>
-              <span className="hidden sm:inline text-white/60 font-mono">
-                Code: {activeEvent.joinCode}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => setShowPlayingAsModal(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 transition-colors font-semibold"
-              >
-                <UserCheck className={`w-3.5 h-3.5 ${theme.accentText}`} />
-                <span className="max-w-[115px] truncate">
-                  {playingAsPlayer ? playingAsPlayer.name.split(' ')[0] : 'Select Player'}
+              {!isSpectator && (
+                <span className="hidden sm:inline text-white/60 font-mono">
+                  Code: {activeEvent.joinCode}
                 </span>
-              </button>
-
-              <button
-                onClick={() => setShowShareModal(true)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-full ${theme.accentBg} ${theme.accentDarkText} font-bold hover:opacity-90`}
-                title="Share / Join Event"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Share / Join</span>
-              </button>
+              )}
             </div>
+
+            {isSpectator ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 font-bold text-white">
+                <Eye className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                Family Spectator View
+              </span>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setShowPlayingAsModal(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 transition-colors font-semibold"
+                >
+                  <UserCheck className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                  <span className="max-w-[115px] truncate">
+                    {playingAsPlayer ? playingAsPlayer.name.split(' ')[0] : 'Select Player'}
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setShowShareModal(true)}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full ${theme.accentBg} ${theme.accentDarkText} font-bold hover:opacity-90`}
+                  title="Share / Join Event"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Share / Join</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-2">
             <button
-              onClick={() => setShowEventSwitcherModal(true)}
-              className="text-left group min-w-0 flex-1"
-              title="Switch Event"
+              onClick={() => !isSpectator && setShowEventSwitcherModal(true)}
+              className={`text-left group min-w-0 flex-1 ${isSpectator ? 'cursor-default' : ''}`}
+              title={isSpectator ? activeEvent.name : 'Switch Event'}
             >
               <div className="flex items-center gap-2">
                 {activeEvent.eventType === 'freezer' ? (
@@ -1587,10 +1666,10 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
                 ) : (
                   <Flag className={`w-5 h-5 ${theme.accentText} shrink-0`} />
                 )}
-                <h1 className="text-lg sm:text-xl font-bold font-serif tracking-tight truncate group-hover:underline">
+                <h1 className={`text-lg sm:text-xl font-bold font-serif tracking-tight truncate ${!isSpectator ? 'group-hover:underline' : ''}`}>
                   {activeEvent.name}
                 </h1>
-                <ChevronRight className="w-4 h-4 text-white/60 shrink-0" />
+                {!isSpectator && <ChevronRight className="w-4 h-4 text-white/60 shrink-0" />}
               </div>
               <div className="flex items-center gap-1.5 text-xs text-white/75 mt-0.5 truncate">
                 <MapPin className="w-3 h-3 shrink-0" />
@@ -1624,12 +1703,7 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
           </div>
 
           <nav className="hidden sm:flex items-center gap-1 mt-3 pt-2 border-t border-white/10">
-            {[
-              { id: 'leaderboard', label: 'Board', icon: Trophy },
-              { id: 'matches', label: 'Matches', icon: Shield },
-              { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
-              { id: 'setup', label: 'Events & Setup', icon: Settings }
-            ].map((t) => {
+            {navTabs.map((t) => {
               const Icon = t.icon;
               const isAct = activeTab === t.id;
               return (
@@ -1651,7 +1725,7 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
 
       {/* MAIN CONTENT */}
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4">
-        {!playingAsPlayer && activeTab === 'scorecard' && (
+        {!isSpectator && !playingAsPlayer && activeTab === 'scorecard' && (
           <div className="mb-4 bg-white rounded-2xl p-3.5 border-2 border-[#C8A24A]/60 shadow-xs flex items-center justify-between gap-3">
             <div className="text-xs sm:text-sm">
               <div className="font-bold text-stone-900">Who&apos;s holding this phone?</div>
@@ -1671,6 +1745,90 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
         {/* TAB 1: BOARD */}
         {activeTab === 'leaderboard' && (
           <div className="space-y-4">
+            {(activeEvent.location ||
+              activeEvent.datesLabel ||
+              activeEvent.tripNotes ||
+              activeEvent.photoAlbumUrl) && (
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-stone-700">
+                      {activeEvent.location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                          {activeEvent.location}
+                        </span>
+                      )}
+                      {activeEvent.datesLabel && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                          {activeEvent.datesLabel}
+                        </span>
+                      )}
+                    </div>
+                    {activeEvent.tripNotes && (
+                      <p className="text-xs text-stone-600 leading-relaxed">
+                        {activeEvent.tripNotes}
+                      </p>
+                    )}
+                  </div>
+                  {activeEvent.photoAlbumUrl && (
+                    <a
+                      href={activeEvent.photoAlbumUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold ${theme.headerBg} text-white hover:opacity-95 shrink-0`}
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      Trip Photo Album
+                      <ExternalLink className="w-3 h-3 opacity-80" />
+                    </a>
+                  )}
+                </div>
+
+                {isSpectator && (activeEvent.rounds || []).length > 0 && (
+                  <div className="pt-2 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {activeEvent.rounds.map((r) => {
+                      const crs = coursesById[r.courseId];
+                      const isLive = r.status === 'live';
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setActiveRoundId(r.id)}
+                          className={`text-left px-2.5 py-2 rounded-xl border text-xs transition-all ${
+                            r.id === activeRound.id
+                              ? 'border-emerald-800 bg-emerald-50/50'
+                              : 'border-stone-200 bg-stone-50/60 hover:bg-stone-50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-stone-900 truncate">{r.name}</span>
+                            {isLive ? (
+                              <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                                Live
+                              </span>
+                            ) : r.status === 'completed' ? (
+                              <span className="text-[10px] font-bold uppercase text-stone-400">
+                                Final
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold text-stone-400">
+                                Upcoming
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-stone-500 truncate mt-0.5">
+                            {crs?.name || 'Course TBD'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {eventActivities.length > 0 && (
               <div className="bg-white rounded-xl px-3.5 py-2.5 border border-stone-200 shadow-xs flex items-center gap-2.5 overflow-hidden">
                 <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 shrink-0">
@@ -1776,27 +1934,19 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
               players={matchPlayers}
               scoresByPlayerId={scoresByRoundId[activeRound.id] || {}}
               holes={activeCourse.holes || DEFAULT_PAR72_HOLES}
-              canEdit={commissionerUnlocked}
+              canEdit={!isSpectator && commissionerUnlocked}
+              isSpectator={isSpectator}
               onUpdateRound={(patch) =>
                 updateActiveRoundFields(activeRound.id, (r) => ({ ...r, ...patch }))
               }
-              onSelectGroupForScoring={handleScoreMatchGroup}
+              onSelectGroupForScoring={isSpectator ? undefined : handleScoreMatchGroup}
             />
           </div>
         )}
 
         {/* TAB 3: SCORECARD */}
-        {activeTab === 'scorecard' && (
+        {!isSpectator && activeTab === 'scorecard' && (
           <ScorecardTab
-            canEditScores={canEditActiveRoundScores}
-            commissionerUnlocked={commissionerUnlocked}
-            liveRound={liveRound}
-            onJumpToLiveRound={() => {
-              if (liveRound) {
-                setActiveRoundId(liveRound.id);
-                setActiveHoleIdx(0);
-              }
-            }}
             theme={theme}
             activeEvent={activeEvent}
             activeRound={activeRound}
@@ -1823,14 +1973,22 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
             handleClearHoleScore={handleClearHoleScore}
             handleFillBlankPars={handleFillBlankPars}
             setActiveTab={setActiveTab}
+            canEditScores={canEditActiveRoundScores}
+            commissionerUnlocked={commissionerUnlocked}
+            liveRound={liveRound}
+            onJumpToLiveRound={() => {
+              if (liveRound) {
+                setActiveRoundId(liveRound.id);
+                setActiveHoleIdx(0);
+              }
+            }}
             helpers={SCORECARD_HELPERS}
           />
         )}
 
         {/* TAB 4: EVENTS & SETUP */}
-        {activeTab === 'setup' && (
+        {!isSpectator && activeTab === 'setup' && (
           <SetupTab
-            handleSetActiveRound={handleSetActiveRound}
             theme={theme}
             commissionerUnlocked={commissionerUnlocked}
             setCommissionerUnlocked={setCommissionerUnlocked}
@@ -1846,6 +2004,8 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
             updateActiveEventDoc={updateActiveEventDoc}
             updateActiveRoundFields={updateActiveRoundFields}
+            handleSetActiveRound={handleSetActiveRound}
+            handleCopySpectatorLink={handleCopySpectatorLink}
             handleAddRoundToEvent={handleAddRoundToEvent}
             handleAddTeamToEvent={handleAddTeamToEvent}
             handleApplyTeamPreset={handleApplyTeamPreset}
@@ -1868,8 +2028,8 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
             handleSaveScannedCourse={handleSaveScannedCourse}
             editingCourseId={editingCourseId}
             setEditingCourseId={setEditingCourseId}
-            handleUpdateCourseHole={handleUpdateCourseHole}
             handleUpdateCourseMeta={handleUpdateCourseMeta}
+            handleUpdateCourseHole={handleUpdateCourseHole}
             handleDeleteCourse={handleDeleteCourse}
             EventTypeBadge={EventTypeBadge}
           />
@@ -1878,13 +2038,8 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
       <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}>
-        <div className="grid grid-cols-4 h-16">
-          {[
-            { id: 'leaderboard', label: 'Board', icon: Trophy },
-            { id: 'matches', label: 'Matches', icon: Shield },
-            { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
-            { id: 'setup', label: 'Events', icon: Settings }
-          ].map((t) => {
+        <div className={`grid ${isSpectator ? 'grid-cols-2' : 'grid-cols-4'} h-16`}>
+          {navTabs.map((t) => {
             const Icon = t.icon;
             const act = activeTab === t.id;
             return (
@@ -1896,7 +2051,7 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
                 }`}
               >
                 <Icon className={`w-5 h-5 ${act ? 'stroke-[2.5]' : ''}`} />
-                <span className="text-[11px] font-bold">{t.label}</span>
+                <span className="text-[11px] font-bold">{t.mobileLabel || t.label}</span>
               </button>
             );
           })}
@@ -1924,6 +2079,8 @@ const handleUpdateCourseMeta = async (courseId, fields) => {
         showShareModal={showShareModal}
         setShowShareModal={setShowShareModal}
         handleCopyGroupText={handleCopyGroupText}
+        spectatorUrl={spectatorUrl}
+        handleCopySpectatorLink={handleCopySpectatorLink}
         joinCodeInput={joinCodeInput}
         setJoinCodeInput={setJoinCodeInput}
         handleJoinByCode={handleJoinByCode}
