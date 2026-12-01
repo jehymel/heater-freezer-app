@@ -1,6 +1,7 @@
 // src/SetupTab.jsx
-// Commissioner lock bar + Events/Hall of Fame, Event Config (Trip Info/Spectator Banner,
-// per-round Tee selector & Set Active round), Master Club Roster, and Course Library (multi-tee AI Scorecard Scanner).
+// Commissioner lock bar + Events/Hall of Fame, Event Config (USGA Course Handicap toggle,
+// Trip Info/Spectator Banner, per-round Tee selector & Set Active round), Master Club Roster
+// (decimal Handicap Index), and Course Library (editable Rating & Slope per tee + AI Scanner).
 
 import React, { useRef, useState } from 'react';
 import {
@@ -170,6 +171,18 @@ export default function SetupTab({
     }
   };
 
+  const handleUpdateDraftTeeField = (field, val) => {
+    setScannedDraft((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        tees: prev.tees.map((t, idx) =>
+          idx === prev.selectedTeeIdx ? { ...t, [field]: val } : t
+        )
+      };
+    });
+  };
+
   const handleUpdateDraftHole = (holeIdx, field, val) => {
     setScannedDraft((prev) => {
       if (!prev) return prev;
@@ -248,8 +261,8 @@ export default function SetupTab({
               id: `tee_${Date.now()}_0`,
               name: course.tees || 'Default Tees',
               yardage: '',
-              rating: '',
-              slope: '',
+              rating: course.rating || '',
+              slope: course.slope || '',
               usesWomensCard: false,
               holeYardages: (course.holes || []).map((h) => h.yardage ?? null)
             },
@@ -260,14 +273,16 @@ export default function SetupTab({
     setShowYardagesByCourseId((prev) => ({ ...prev, [course.id]: true }));
   };
 
-  const handleRenameTeeBox = (course, teeId, nextName) => {
+  const handleUpdateTeeBoxField = (course, teeId, field, nextVal) => {
     if (!handleUpdateCourseMeta) return;
-    const nextTeeBoxes = (course.teeBoxes || []).map((tb) =>
-      tb.id === teeId ? { ...tb, name: nextName, label: nextName } : tb
-    );
+    const nextTeeBoxes = (course.teeBoxes || []).map((tb) => {
+      if (tb.id !== teeId) return tb;
+      const updated = { ...tb, [field]: nextVal };
+      return { ...updated, label: formatTeeLabel(updated) };
+    });
     const updates = { teeBoxes: nextTeeBoxes };
     if (nextTeeBoxes[0]?.id === teeId) {
-      updates.tees = nextName;
+      updates.tees = nextTeeBoxes[0].label || nextTeeBoxes[0].name;
     }
     handleUpdateCourseMeta(course.id, updates);
   };
@@ -508,7 +523,7 @@ export default function SetupTab({
         <div className={`space-y-4 ${!commissionerUnlocked ? 'opacity-60 pointer-events-none' : ''}`}>
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
             <h2 className="font-bold text-sm text-stone-900">Event Settings</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
                   Event Name
@@ -532,6 +547,21 @@ export default function SetupTab({
                   <option value="heater">The Heater (Summer)</option>
                   <option value="freezer">The Freezer (Winter)</option>
                   <option value="custom">Custom Club Event</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+                  Handicap Basis
+                </label>
+                <select
+                  value={activeEvent.useCourseHandicap === false ? 'flat' : 'usga'}
+                  onChange={(e) =>
+                    updateActiveEventDoc({ useCourseHandicap: e.target.value === 'usga' })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-semibold bg-white"
+                >
+                  <option value="usga">USGA Course HCP (Rating &amp; Slope)</option>
+                  <option value="flat">Flat Handicap (No Slope Adj.)</option>
                 </select>
               </div>
               <div>
@@ -711,7 +741,11 @@ export default function SetupTab({
                         courseTees.map((tb) => (
                           <option key={tb.id} value={tb.id}>
                             {tb.name}
-                            {tb.yardage ? ` (${tb.yardage})` : ''}
+                            {tb.rating && tb.slope
+                              ? ` (${tb.rating}/${tb.slope})`
+                              : tb.yardage
+                              ? ` (${tb.yardage})`
+                              : ''}
                           </option>
                         ))
                       ) : (
@@ -882,7 +916,7 @@ export default function SetupTab({
                 Attending Golfers ({activeEvent.roster.length})
               </h2>
               <p className="text-xs text-stone-500">
-                Check golfers from your Master Club Roster and set their course handicap and team for {activeEvent.name}. Groups &amp; pairings are configured per round on the Matches tab.
+                Enter each golfer&apos;s Handicap Index (decimals supported, e.g., 12.4). Course Handicaps adjust automatically per round using each tee box&apos;s Rating &amp; Slope.
               </p>
             </div>
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden">
@@ -905,7 +939,7 @@ export default function SetupTab({
                       <div>
                         <div className="font-bold text-sm text-stone-900">{mp.name}</div>
                         <div className="text-[11px] text-stone-400">
-                          Default HCP {mp.defaultHandicap}
+                          Default Index {mp.defaultHandicap}
                         </div>
                       </div>
                     </label>
@@ -913,14 +947,15 @@ export default function SetupTab({
                     {entry && (
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="flex items-center gap-1 text-xs">
-                          <span className="text-stone-500">HCP:</span>
+                          <span className="text-stone-500">Index:</span>
                           <input
                             type="number"
+                            step="0.1"
                             value={entry.handicap}
                             onChange={(e) =>
                               handleUpdateRosterPlayer(mp.id, { handicap: Number(e.target.value) })
                             }
-                            className="w-14 px-2 py-1 border border-stone-300 rounded-lg text-center font-bold"
+                            className="w-16 px-2 py-1 border border-stone-300 rounded-lg text-center font-bold"
                           />
                         </div>
 
@@ -958,7 +993,7 @@ export default function SetupTab({
                 Master Club Directory ({masterPlayers.length} Golfers)
               </h2>
               <p className="text-xs text-stone-500">
-                Persistent pool of everyone in your golf group. Add new guests once and reuse them across future Heaters &amp; Freezers.
+                Persistent pool of everyone in your golf group. Enter each golfer&apos;s Handicap Index (decimals supported) to reuse across future Heaters &amp; Freezers.
               </p>
             </div>
 
@@ -983,7 +1018,8 @@ export default function SetupTab({
               />
               <input
                 type="number"
-                placeholder="HCP"
+                step="0.1"
+                placeholder="Index"
                 value={newMasterPlayerHcp}
                 onChange={(e) => setNewMasterPlayerHcp(e.target.value)}
                 className="col-span-1 sm:col-span-2 px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm"
@@ -1013,6 +1049,7 @@ export default function SetupTab({
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
+                      step="0.1"
                       value={mp.defaultHandicap}
                       onChange={(e) =>
                         handleUpdateMasterPlayer(mp.id, { defaultHandicap: Number(e.target.value) })
@@ -1046,7 +1083,7 @@ export default function SetupTab({
                   <Sparkles className="w-4 h-4 text-[#C8A24A]" /> Scan Scorecard Photo
                 </h2>
                 <p className="text-xs text-stone-500">
-                  Imports all tee boxes, 18-hole yardages, pars, and handicaps at once. Pick which tees to play on each round.
+                  Imports all tee boxes, Course Ratings, Slopes, 18-hole yardages, pars, and handicaps at once.
                 </p>
               </div>
               <input
@@ -1123,7 +1160,7 @@ export default function SetupTab({
 
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1.5">
-                      Preview / Edit Tee Yardages ({scannedDraft.tees.length} Detected)
+                      Preview / Edit Tee Yardages, Rating &amp; Slope ({scannedDraft.tees.length} Detected)
                     </label>
                     <div className="flex flex-wrap gap-2">
                       {scannedDraft.tees.map((tee, idx) => {
@@ -1145,6 +1182,45 @@ export default function SetupTab({
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                        Tee Name
+                      </label>
+                      <input
+                        type="text"
+                        value={activeTee?.name || ''}
+                        onChange={(e) => handleUpdateDraftTeeField('name', e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                        Course Rating
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder="e.g. 71.4"
+                        value={activeTee?.rating ?? ''}
+                        onChange={(e) => handleUpdateDraftTeeField('rating', e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                        Slope Rating
+                      </label>
+                      <input
+                        type="number"
+                        placeholder="e.g. 128"
+                        value={activeTee?.slope ?? ''}
+                        onChange={(e) => handleUpdateDraftTeeField('slope', e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold"
+                      />
                     </div>
                   </div>
 
@@ -1233,7 +1309,7 @@ export default function SetupTab({
                 Course Library ({courses.length} Courses)
               </h2>
               <p className="text-xs text-stone-500">
-                Save 18-hole pars, stroke indexes, and all tee box yardages once. Select which tees to play on each round.
+                Save 18-hole pars, stroke indexes, and tee box Rating/Slope once. Course Handicaps calculate automatically for each round.
               </p>
             </div>
 
@@ -1289,8 +1365,12 @@ export default function SetupTab({
                           Par {c.parTotal} •{' '}
                           {teeBoxes.length > 0
                             ? `${teeBoxes.length} Tee Box${teeBoxes.length > 1 ? 'es' : ''} (${teeBoxes
-                                .map((t) => t.name)
+                                .map((t) =>
+                                  t.rating && t.slope ? `${t.name} ${t.rating}/${t.slope}` : t.name
+                                )
                                 .join(', ')})`
+                            : c.rating && c.slope
+                            ? `${c.tees} (${c.rating}/${c.slope})`
                             : c.tees}
                         </div>
                       </div>
@@ -1314,8 +1394,8 @@ export default function SetupTab({
 
                     {isExpanded && (
                       <div className="p-3.5 bg-white border-t border-stone-200 space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div>
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                          <div className="sm:col-span-5">
                             <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
                               Course Name
                             </label>
@@ -1329,25 +1409,25 @@ export default function SetupTab({
                               className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm font-semibold"
                             />
                           </div>
-                          <div>
+                          <div className="sm:col-span-3">
                             <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
-                              {activeTee ? 'Selected Tee Name' : 'Tees'}
+                              {activeTee ? 'Selected Tee' : 'Tees'}
                             </label>
                             {activeTee ? (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1">
                                 <input
                                   type="text"
                                   value={activeTee.name || ''}
                                   onChange={(e) =>
-                                    handleRenameTeeBox(c, activeTee.id, e.target.value)
+                                    handleUpdateTeeBoxField(c, activeTee.id, 'name', e.target.value)
                                   }
-                                  className="flex-1 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
                                 />
                                 {teeBoxes.length > 1 && (
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteTeeBox(c, activeTee.id)}
-                                    className="p-1.5 text-stone-400 hover:text-red-700"
+                                    className="p-1.5 text-stone-400 hover:text-red-700 shrink-0"
                                     title="Delete Tee Box"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -1362,9 +1442,44 @@ export default function SetupTab({
                                   handleUpdateCourseMeta &&
                                   handleUpdateCourseMeta(c.id, { tees: e.target.value })
                                 }
-                                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-sm"
                               />
                             )}
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                              Rating
+                            </label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              placeholder="71.4"
+                              value={activeTee ? activeTee.rating ?? '' : c.rating ?? ''}
+                              onChange={(e) =>
+                                activeTee
+                                  ? handleUpdateTeeBoxField(c, activeTee.id, 'rating', e.target.value)
+                                  : handleUpdateCourseMeta &&
+                                    handleUpdateCourseMeta(c.id, { rating: e.target.value })
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-sm font-semibold"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                              Slope
+                            </label>
+                            <input
+                              type="number"
+                              placeholder="128"
+                              value={activeTee ? activeTee.slope ?? '' : c.slope ?? ''}
+                              onChange={(e) =>
+                                activeTee
+                                  ? handleUpdateTeeBoxField(c, activeTee.id, 'slope', e.target.value)
+                                  : handleUpdateCourseMeta &&
+                                    handleUpdateCourseMeta(c.id, { slope: e.target.value })
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-sm font-semibold"
+                            />
                           </div>
                         </div>
 
@@ -1385,7 +1500,11 @@ export default function SetupTab({
                                 }`}
                               >
                                 {tb.name}
-                                {tb.yardage ? ` · ${tb.yardage}` : ''}
+                                {tb.rating && tb.slope
+                                  ? ` · ${tb.rating}/${tb.slope}`
+                                  : tb.yardage
+                                  ? ` · ${tb.yardage}`
+                                  : ''}
                               </button>
                             );
                           })}
