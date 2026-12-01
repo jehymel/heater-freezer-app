@@ -28,6 +28,8 @@ export default function ChampionshipBoard({
   fallbackHoles = [],
   onSelectPlayer,
   activeRoundName = '',
+  courseByRoundId = {},
+  useCourseHandicap = true,
 }) {
   const [teamMode, setTeamMode] = useState(defaultTeamScoringMode); // 'match_points' | 'field_net'
   const [indViewMode, setIndViewMode] = useState('net'); // 'net' | 'gross'
@@ -49,6 +51,8 @@ export default function ChampionshipBoard({
         scoresByRoundId,
         holesByRoundId,
         fallbackHoles,
+        courseByRoundId,
+        useCourseHandicap,
       }),
     [rounds, players, effectiveTeams, scoresByRoundId, holesByRoundId, fallbackHoles]
   );
