@@ -2227,6 +2227,7 @@ export default function App() {
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
             handleAddPastChampion={handleAddPastChampion}
             handleDeletePastChampion={handleDeletePastChampion}
+            handleUpdateMasterPlayer={handleUpdateMasterPlayer}
             EventTypeBadge={EventTypeBadge}
           />
         )}

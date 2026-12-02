@@ -1,9 +1,9 @@
 // src/ClubStats.jsx
-// All-Time Club Stats: Career Match Play W-L-H, Points / Win %, and Individual Championships
-// (referred to as "Jacket Winners" for Heater events only, and "Individual Titles" for Freezer/Custom).
+// All-Time Club Stats: Career Match Play W-L-H (auto-tracked + optional pre-app/manual adjustment),
+// Points / Win %, and Individual Championships ("Jacket Winners" for Heater events only).
 
 import React, { useMemo, useState } from 'react';
-import { Award, Crown, Flame, Shield, Snowflake, Trophy } from 'lucide-react';
+import { Award, Check, Crown, Flame, Pencil, Shield, Snowflake, Trophy, X } from 'lucide-react';
 import {
   calculateCourseHandicap,
   getScrambleTeamHandicap,
@@ -164,15 +164,52 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
   };
 }
 
+function getManualRecordForSeries(histRec, seriesFilter) {
+  const heater = histRec?.heater || { w: 0, l: 0, h: 0 };
+  const freezer = histRec?.freezer || { w: 0, l: 0, h: 0 };
+  const n = (v) => Math.max(0, Math.round(Number(v) || 0));
+
+  if (seriesFilter === 'heater') {
+    return { w: n(heater.w), l: n(heater.l), h: n(heater.h) };
+  }
+  if (seriesFilter === 'freezer') {
+    return { w: n(freezer.w), l: n(freezer.l), h: n(freezer.h) };
+  }
+  return {
+    w: n(heater.w) + n(freezer.w),
+    l: n(heater.l) + n(freezer.l),
+    h: n(heater.h) + n(freezer.h)
+  };
+}
+
 export default function ClubStats({
   theme,
   events = [],
   courses = [],
   masterPlayers = [],
-  scoresMap = {}
+  scoresMap = {},
+  canManage = false,
+  onUpdateMasterPlayer
 }) {
   const [seriesFilter, setSeriesFilter] = useState('all'); // 'all' | 'heater' | 'freezer'
   const [sortBy, setSortBy] = useState('titles'); // 'titles' | 'points' | 'winPct'
+  const [editingPlayerId, setEditingPlayerId] = useState(null);
+  const [editDraft, setEditDraft] = useState({
+    heaterW: '0',
+    heaterL: '0',
+    heaterH: '0',
+    freezerW: '0',
+    freezerL: '0',
+    freezerH: '0'
+  });
+
+  const masterPlayersById = useMemo(() => {
+    const map = {};
+    masterPlayers.forEach((mp) => {
+      map[mp.id] = mp;
+    });
+    return map;
+  }, [masterPlayers]);
 
   const coursesById = useMemo(() => {
     const map = {};
@@ -181,6 +218,42 @@ export default function ClubStats({
     });
     return map;
   }, [courses]);
+
+  const startEditingPlayer = (row) => {
+    if (!row.playerId) return;
+    const mp = masterPlayersById[row.playerId];
+    const hr = mp?.historicalRecord || {};
+    setEditingPlayerId(row.playerId);
+    setEditDraft({
+      heaterW: String(hr.heater?.w ?? 0),
+      heaterL: String(hr.heater?.l ?? 0),
+      heaterH: String(hr.heater?.h ?? 0),
+      freezerW: String(hr.freezer?.w ?? 0),
+      freezerL: String(hr.freezer?.l ?? 0),
+      freezerH: String(hr.freezer?.h ?? 0)
+    });
+  };
+
+  const handleSaveManualRecord = async (e) => {
+    e.preventDefault();
+    if (!editingPlayerId || !onUpdateMasterPlayer) return;
+    const clean = (v) => Math.max(0, Math.round(Number(v) || 0));
+    await onUpdateMasterPlayer(editingPlayerId, {
+      historicalRecord: {
+        heater: {
+          w: clean(editDraft.heaterW),
+          l: clean(editDraft.heaterL),
+          h: clean(editDraft.heaterH)
+        },
+        freezer: {
+          w: clean(editDraft.freezerW),
+          l: clean(editDraft.freezerL),
+          h: clean(editDraft.freezerH)
+        }
+      }
+    });
+    setEditingPlayerId(null);
+  };
 
   const statsRows = useMemo(() => {
     const filteredEvents = events.filter((ev) => {
@@ -206,9 +279,12 @@ export default function ClubStats({
           key,
           playerId,
           name: (name || 'Unknown').trim(),
-          wins: 0,
-          losses: 0,
-          halves: 0,
+          appWins: 0,
+          appLosses: 0,
+          appHalves: 0,
+          manualWins: 0,
+          manualLosses: 0,
+          manualHalves: 0,
           eventsPlayed: new Set(),
           heaterJackets: [], // years
           otherTitles: [] // { year, name, eventType }
@@ -222,9 +298,13 @@ export default function ClubStats({
       return rowsByKey[key];
     };
 
-    // Seed with masterPlayers so club members are recognized cleanly
+    // Seed with masterPlayers and their manual/pre-app W-L-H records
     masterPlayers.forEach((mp) => {
-      ensureRow({ playerId: mp.id, name: mp.name });
+      const row = ensureRow({ playerId: mp.id, name: mp.name });
+      const manual = getManualRecordForSeries(mp.historicalRecord, seriesFilter);
+      row.manualWins = manual.w;
+      row.manualLosses = manual.l;
+      row.manualHalves = manual.h;
     });
 
     // Tally events played, match play W-L-H, and individual championships / jacket winners
@@ -275,18 +355,18 @@ export default function ClubStats({
                 const rp = rosterById[pid];
                 if (!rp) return;
                 const row = ensureRow({ playerId: pid, name: rp.name });
-                if (outcome.winner === 'A') row.wins += 1;
-                else if (outcome.winner === 'B') row.losses += 1;
-                else row.halves += 1;
+                if (outcome.winner === 'A') row.appWins += 1;
+                else if (outcome.winner === 'B') row.appLosses += 1;
+                else row.appHalves += 1;
               });
 
               outcome.sideBIds.forEach((pid) => {
                 const rp = rosterById[pid];
                 if (!rp) return;
                 const row = ensureRow({ playerId: pid, name: rp.name });
-                if (outcome.winner === 'B') row.wins += 1;
-                else if (outcome.winner === 'A') row.losses += 1;
-                else row.halves += 1;
+                if (outcome.winner === 'B') row.appWins += 1;
+                else if (outcome.winner === 'A') row.appLosses += 1;
+                else row.appHalves += 1;
               });
             });
           });
@@ -296,12 +376,20 @@ export default function ClubStats({
 
     const list = Object.values(rowsByKey)
       .map((r) => {
-        const totalMatches = r.wins + r.losses + r.halves;
-        const points = r.wins + r.halves * 0.5;
+        const wins = r.appWins + r.manualWins;
+        const losses = r.appLosses + r.manualLosses;
+        const halves = r.appHalves + r.manualHalves;
+        const totalMatches = wins + losses + halves;
+        const hasManual = r.manualWins > 0 || r.manualLosses > 0 || r.manualHalves > 0;
+        const points = wins + halves * 0.5;
         const winPct = totalMatches > 0 ? (points / totalMatches) * 100 : null;
         const totalTitles = r.heaterJackets.length + r.otherTitles.length;
         return {
           ...r,
+          wins,
+          losses,
+          halves,
+          hasManual,
           totalMatches,
           points,
           winPct,
@@ -311,7 +399,7 @@ export default function ClubStats({
           otherTitles: [...r.otherTitles].sort((a, b) => Number(b.year) - Number(a.year))
         };
       })
-      .filter((r) => r.totalMatches > 0 || r.totalTitles > 0 || r.eventsCount > 0);
+      .filter((r) => canManage || r.totalMatches > 0 || r.totalTitles > 0 || r.eventsCount > 0);
 
     list.sort((a, b) => {
       if (sortBy === 'points') {
@@ -324,7 +412,6 @@ export default function ClubStats({
         if (bPct !== aPct) return bPct - aPct;
         if (b.totalMatches !== a.totalMatches) return b.totalMatches - a.totalMatches;
       } else {
-        // Default: Championships / Jackets first, then Match Points
         if (b.totalTitles !== a.totalTitles) return b.totalTitles - a.totalTitles;
         if (b.heaterJackets.length !== a.heaterJackets.length) {
           return b.heaterJackets.length - a.heaterJackets.length;
@@ -335,7 +422,7 @@ export default function ClubStats({
     });
 
     return list;
-  }, [events, coursesById, masterPlayers, scoresMap, seriesFilter, sortBy]);
+  }, [events, coursesById, masterPlayers, scoresMap, seriesFilter, sortBy, canManage]);
 
   const totalMatchesLogged = useMemo(() => {
     const sumPlayerMatches = statsRows.reduce((s, r) => s + r.totalMatches, 0);
@@ -352,6 +439,10 @@ export default function ClubStats({
     [statsRows]
   );
 
+  const editingRow = editingPlayerId
+    ? statsRows.find((r) => r.playerId === editingPlayerId)
+    : null;
+
   return (
     <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -361,6 +452,7 @@ export default function ClubStats({
           </h2>
           <p className="text-[11px] text-stone-500">
             Career Match Play W–L–H records, Heater Jacket Winners &amp; Individual Championships.
+            {canManage && ' Tap the pencil icon on any golfer to add pre-app W–L–H.'}
           </p>
         </div>
 
@@ -401,6 +493,139 @@ export default function ClubStats({
           </button>
         </div>
       </div>
+
+      {/* Inline Manual / Pre-App W-L-H Editor */}
+      {canManage && editingRow && (
+        <form
+          onSubmit={handleSaveManualRecord}
+          className="rounded-xl border border-amber-300 bg-amber-50/60 p-3.5 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-amber-950">
+                Pre-App / Manual W–L–H for {editingRow.name}
+              </div>
+              <div className="text-[11px] text-stone-600">
+                Adds onto live app-tracked matches ({editingRow.appWins}–{editingRow.appLosses}–
+                {editingRow.appHalves} in this view).
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingPlayerId(null)}
+              className="p-1 rounded-lg text-stone-500 hover:bg-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="bg-white rounded-lg border border-stone-200 p-2.5 space-y-2">
+              <div className="text-[11px] font-bold text-[#0B3D2E] flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5 text-[#C8A24A]" /> Heater Pre-App Record
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                    Wins
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editDraft.heaterW}
+                    onChange={(e) => setEditDraft((p) => ({ ...p, heaterW: e.target.value }))}
+                    className="w-full px-2 py-1 rounded border border-stone-300 text-center text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                    Losses
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editDraft.heaterL}
+                    onChange={(e) => setEditDraft((p) => ({ ...p, heaterL: e.target.value }))}
+                    className="w-full px-2 py-1 rounded border border-stone-300 text-center text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                    Halves
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editDraft.heaterH}
+                    onChange={(e) => setEditDraft((p) => ({ ...p, heaterH: e.target.value }))}
+                    className="w-full px-2 py-1 rounded border border-stone-300 text-center text-xs font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-lg border border-stone-200 p-2.5 space-y-2">
+              <div className="text-[11px] font-bold text-[#0F2942] flex items-center gap-1">
+                <Snowflake className="w-3.5 h-3.5 text-sky-500" /> Freezer Pre-App Record
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                    Wins
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editDraft.freezerW}
+                    onChange={(e) => setEditDraft((p) => ({ ...p, freezerW: e.target.value }))}
+                    className="w-full px-2 py-1 rounded border border-stone-300 text-center text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                    Losses
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editDraft.freezerL}
+                    onChange={(e) => setEditDraft((p) => ({ ...p, freezerL: e.target.value }))}
+                    className="w-full px-2 py-1 rounded border border-stone-300 text-center text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">
+                    Halves
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editDraft.freezerH}
+                    onChange={(e) => setEditDraft((p) => ({ ...p, freezerH: e.target.value }))}
+                    className="w-full px-2 py-1 rounded border border-stone-300 text-center text-xs font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditingPlayerId(null)}
+              className="px-3 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-bold text-stone-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg ${theme.headerBg} text-white text-xs font-bold`}
+            >
+              <Check className="w-3.5 h-3.5" /> Save Record
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Quick Summary Pills */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -468,9 +693,22 @@ export default function ClubStats({
               {statsRows.map((row) => (
                 <tr key={row.key} className="hover:bg-stone-50/70">
                   <td className="py-2.5 px-3 font-bold text-stone-900">
-                    <div>{row.name}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span>{row.name}</span>
+                      {canManage && row.playerId && masterPlayersById[row.playerId] && (
+                        <button
+                          type="button"
+                          onClick={() => startEditingPlayer(row)}
+                          className="p-1 text-stone-400 hover:text-emerald-800 rounded hover:bg-stone-100"
+                          title="Edit Pre-App / Manual W-L-H"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                     <div className="text-[10px] font-normal text-stone-400">
                       {row.eventsCount} event{row.eventsCount === 1 ? '' : 's'}
+                      {row.hasManual && ' · incl. pre-app'}
                     </div>
                   </td>
                   <td className="py-2.5 px-2.5 text-center font-mono font-bold text-stone-800 whitespace-nowrap">
