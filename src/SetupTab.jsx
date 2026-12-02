@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
 import { TEAM_COLOR_PALETTE } from './seedData';
+import ClubStats from './ClubStats';
 
 function compressImageToBase64(file, maxDim = 1600, quality = 0.82) {
   return new Promise((resolve, reject) => {
@@ -76,6 +77,7 @@ export default function SetupTab({
   activeEvent,
   courses,
   masterPlayers,
+  scoresMap,
   applyQuickTemplate,
   handleSelectEvent,
   handleCompleteAndCrownChampion,
@@ -496,6 +498,14 @@ export default function SetupTab({
             </div>
           </section>
 
+          <ClubStats
+            theme={theme}
+            events={events}
+            courses={courses}
+            masterPlayers={masterPlayers}
+            scoresMap={scoresMap}
+          />
+
           <section className="bg-white rounded-2xl border border-[#C8A24A]/50 p-4 shadow-xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
@@ -590,7 +600,7 @@ export default function SetupTab({
 
                   <div className="sm:col-span-4">
                     <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
-                      Individual Champion *
+                      {pastChampForm.eventType === 'heater' ? 'Jacket Winner *' : 'Individual Champion *'}
                     </label>
                     <input
                       type="text"
@@ -681,7 +691,7 @@ export default function SetupTab({
                           )}
                         </div>
                         <div className="text-xs text-stone-700 mt-1">
-                          Champion:{' '}
+                          {ev.eventType === 'heater' ? 'Jacket Winner:' : 'Champion:'}{' '}
                           <strong className="text-[#0B3D2E]">
                             {ev.championSummary?.winnerName || 'TBD'}
                           </strong>

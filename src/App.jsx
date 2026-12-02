@@ -2217,6 +2217,7 @@ export default function App() {
             activeEvent={activeEvent}
             courses={courses}
             masterPlayers={masterPlayers}
+            scoresMap={effectiveScoresMap}
             applyQuickTemplate={applyQuickTemplate}
             handleSelectEvent={handleSelectEvent}
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
