@@ -31,13 +31,15 @@ import {
   Camera,
   ExternalLink,
   Eye,
-  WifiOff
+  WifiOff,
+  Crown
 } from 'lucide-react';
 import { auth, db, publicCol, publicDoc, userPrefDoc } from './firebase';
 import RoundMatches from './RoundMatches';
 import ChampionshipBoard from './ChampionshipBoard';
 import ScorecardTab from './ScorecardTab';
 import SetupTab from './SetupTab';
+import HistoryTab from './HistoryTab';
 import AppModals from './AppModals';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
@@ -373,7 +375,12 @@ export default function App() {
   }, [playableEvents, events, activeEventId, userPrefs.lastEventId, urlParams.code]);
 
   useEffect(() => {
-    if (isSpectator && activeTab !== 'leaderboard' && activeTab !== 'matches') {
+    if (
+      isSpectator &&
+      activeTab !== 'leaderboard' &&
+      activeTab !== 'matches' &&
+      activeTab !== 'history'
+    ) {
       setActiveTab('leaderboard');
     }
   }, [isSpectator, activeTab]);
@@ -1754,10 +1761,11 @@ export default function App() {
     { id: 'leaderboard', label: 'Board', icon: Trophy },
     { id: 'matches', label: 'Matches', icon: Shield },
     ...(!isSpectator
-      ? [
-          { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
-          { id: 'setup', label: 'Events & Setup', mobileLabel: 'Events', icon: Settings }
-        ]
+      ? [{ id: 'scorecard', label: 'Scorecard', icon: ClipboardList }]
+      : []),
+    { id: 'history', label: 'History & Stats', mobileLabel: 'History', icon: Crown },
+    ...(!isSpectator
+      ? [{ id: 'setup', label: 'Events & Setup', mobileLabel: 'Setup', icon: Settings }]
       : [])
   ];
 
@@ -2204,7 +2212,26 @@ export default function App() {
           />
         )}
 
-        {/* TAB 4: EVENTS & SETUP */}
+        {/* TAB 4: HISTORY & CLUB STATS */}
+        {activeTab === 'history' && (
+          <HistoryTab
+            theme={theme}
+            commissionerUnlocked={commissionerUnlocked}
+            isSpectator={isSpectator}
+            events={events}
+            activeEvent={activeEvent}
+            courses={courses}
+            masterPlayers={masterPlayers}
+            scoresMap={effectiveScoresMap}
+            handleSelectEvent={handleSelectEvent}
+            handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
+            handleAddPastChampion={handleAddPastChampion}
+            handleDeletePastChampion={handleDeletePastChampion}
+            EventTypeBadge={EventTypeBadge}
+          />
+        )}
+
+        {/* TAB 5: EVENTS & SETUP */}
         {!isSpectator && activeTab === 'setup' && (
           <SetupTab
             theme={theme}
@@ -2259,7 +2286,7 @@ export default function App() {
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
       <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}>
-        <div className={`grid ${isSpectator ? 'grid-cols-2' : 'grid-cols-4'} h-16`}>
+        <div className={`grid ${isSpectator ? 'grid-cols-3' : 'grid-cols-5'} h-16`}>
           {navTabs.map((t) => {
             const Icon = t.icon;
             const act = activeTab === t.id;
@@ -2272,7 +2299,7 @@ export default function App() {
                 }`}
               >
                 <Icon className={`w-5 h-5 ${act ? 'stroke-[2.5]' : ''}`} />
-                <span className="text-[11px] font-bold">{t.mobileLabel || t.label}</span>
+                <span className="text-[10px] font-bold">{t.mobileLabel || t.label}</span>
               </button>
             );
           })}
