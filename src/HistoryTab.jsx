@@ -1,6 +1,6 @@
 // src/HistoryTab.jsx
-// Dedicated History & Stats tab: Club Hall of Fame (Jacket Winners & Past Champions)
-// above All-Time Club Stats (W-L-H, Heater Jacket Winners, Individual Titles).
+// Dedicated History & Stats tab: All-Time Club Stats (W-L-H, Heater Jacket Winners, Individual Titles)
+// and Club Hall of Fame (with Commissioner-gated Add Past Champion & Crown Winner actions).
 
 import React, { useState } from 'react';
 import { Check, ChevronRight, Crown, Plus, Trash2, Trophy, X } from 'lucide-react';
@@ -56,7 +56,16 @@ export default function HistoryTab({
 
   return (
     <div className="space-y-4">
-      {/* Club Hall of Fame (Jacket Winners & Past Champions) */}
+      {/* All-Time Club Stats */}
+      <ClubStats
+        theme={theme}
+        events={events}
+        courses={courses}
+        masterPlayers={masterPlayers}
+        scoresMap={scoresMap}
+      />
+
+      {/* Club Hall of Fame */}
       <section className="bg-white rounded-2xl border border-[#C8A24A]/50 p-4 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
@@ -284,15 +293,6 @@ export default function HistoryTab({
           )}
         </div>
       </section>
-
-      {/* All-Time Club Stats (Match Records) */}
-      <ClubStats
-        theme={theme}
-        events={events}
-        courses={courses}
-        masterPlayers={masterPlayers}
-        scoresMap={scoresMap}
-      />
     </div>
   );
 }
