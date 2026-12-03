@@ -146,8 +146,8 @@ export default function ScorecardTab({
         const sideAMembers = sideAIds.map((id) => rosterById[id]).filter(Boolean);
         const sideBMembers = sideBIds.map((id) => rosterById[id]).filter(Boolean);
 
-        const teamAId = match.sideATeamId || sideAMembers.find((m) => m.teamId)?.teamId;
-        const teamBId = match.sideBTeamId || sideBMembers.find((m) => m.teamId)?.teamId;
+        const teamAId = sideAMembers.find((m) => m.teamId)?.teamId || match.sideATeamId;
+        const teamBId = sideBMembers.find((m) => m.teamId)?.teamId || match.sideBTeamId;
         const teamA = (teamAId && teamsById[teamAId]) || fallbackTeamA;
         const teamB = (teamBId && teamsById[teamBId]) || fallbackTeamB;
 
