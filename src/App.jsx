@@ -453,6 +453,15 @@ export default function App() {
     [activeEvent]
   );
 
+  // Keep iOS status bar & overscroll backdrop matched to the active event theme (no white gradient)
+  useEffect(() => {
+    if (typeof document === 'undefined' || !theme?.primaryHex) return;
+    document.documentElement.style.backgroundColor = theme.primaryHex;
+    document.body.style.backgroundColor = theme.primaryHex;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', theme.primaryHex);
+  }, [theme?.primaryHex]);
+
   const effectiveScoresMap = useMemo(() => {
     const merged = { ...scoresMap };
     Object.keys(optimisticScores).forEach((docId) => {
