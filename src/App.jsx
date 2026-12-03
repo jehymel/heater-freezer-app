@@ -1796,6 +1796,29 @@ export default function App() {
     }
   };
 
+  const playerInviteUrl = useMemo(() => {
+    if (typeof window === 'undefined' || !activeEvent) return '';
+    const base = `${window.location.origin}${window.location.pathname}`;
+    if (!activeEvent.joinCode) return base;
+    return `${base}?code=${encodeURIComponent(activeEvent.joinCode)}`;
+  }, [activeEvent]);
+
+  const handleCopyPlayerLink = async () => {
+    if (!playerInviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(playerInviteUrl);
+      showToast('Player Event Link copied!');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = playerInviteUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Player Event Link copied!');
+    }
+  };
+
   const spectatorUrl = useMemo(() => {
     if (typeof window === 'undefined' || !activeEvent) return '';
     const base = `${window.location.origin}${window.location.pathname}`;
@@ -2443,6 +2466,8 @@ export default function App() {
         showShareModal={showShareModal}
         setShowShareModal={setShowShareModal}
         handleCopyGroupText={handleCopyGroupText}
+        playerInviteUrl={playerInviteUrl}
+        handleCopyPlayerLink={handleCopyPlayerLink}
         spectatorUrl={spectatorUrl}
         handleCopySpectatorLink={handleCopySpectatorLink}
         joinCodeInput={joinCodeInput}
