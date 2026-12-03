@@ -1873,6 +1873,16 @@ export default function App() {
         </div>
       )}
 
+      {/* SOLID iOS STATUS-BAR SHIELD (prevents iOS Safari/PWA top-edge blur over scrolled content) */}
+      <div
+        aria-hidden="true"
+        className="fixed top-0 inset-x-0 z-50 pointer-events-none"
+        style={{
+          height: 'env(safe-area-inset-top)',
+          backgroundColor: theme.primaryHex
+        }}
+      />
+
       {/* TOP HEADER */}
       <header className={`${theme.headerBg} text-white border-b-4 ${theme.headerBorder} sticky top-0 z-30 shadow-md`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
         <div className="max-w-4xl mx-auto px-3 sm:px-4 py-2.5">
