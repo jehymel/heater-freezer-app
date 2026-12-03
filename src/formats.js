@@ -158,11 +158,11 @@ function getPlayerCourseHandicap(playersById, playerId, course, holes, useCourse
 }
 
 function inferSideTeamId(sideIds, playersById, explicitTeamId) {
-  if (explicitTeamId) return explicitTeamId;
   for (const pid of sideIds || []) {
     const tId = playersById?.[pid]?.teamId ?? playersById?.[pid]?.team;
     if (tId) return tId;
   }
+  if (explicitTeamId) return explicitTeamId;
   return '';
 }
 
