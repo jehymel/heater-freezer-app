@@ -111,12 +111,6 @@ export default function ScorecardTab({
   };
 
   const holesList = activeCourse?.holes || DEFAULT_PAR72_HOLES;
-  const quickScoreOptions = useMemo(() => {
-    const par = Number(activeHole?.par) || 4;
-    const minVal = Math.max(1, par - 1);
-    return [minVal, minVal + 1, minVal + 2, minVal + 3, minVal + 4];
-  }, [activeHole?.par]);
-
   const isCurrentHoleComplete = useMemo(() => {
     if (isCaptainsChoiceRound) {
       return (
@@ -1059,9 +1053,8 @@ export default function ScorecardTab({
               return (
                 <div
                   key={pair.key}
-                  className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-2.5"
+                  className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
@@ -1150,34 +1143,6 @@ export default function ScorecardTab({
                       </button>
                     )}
                   </div>
-                  </div>
-
-                  {canEditScores && (
-                    <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mr-1">
-                        Quick:
-                      </span>
-                      {quickScoreOptions.map((val) => {
-                        const isSelected = gross === val;
-                        return (
-                          <button
-                            key={val}
-                            type="button"
-                            onClick={() => handlePairScoreChange(pair, activeHoleIdx, 0, val)}
-                            className={`flex-1 py-1.5 rounded-lg text-xs font-extrabold transition-all active:scale-95 ${
-                              isSelected
-                                ? `${theme.headerBg} text-white shadow-xs`
-                                : val === activeHole.par
-                                ? 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
-                                : 'bg-stone-50 text-stone-700 border border-stone-200 hover:bg-stone-100'
-                            }`}
-                          >
-                            {val}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -1216,9 +1181,8 @@ export default function ScorecardTab({
             return (
               <div
                 key={rp.playerId}
-                className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-2.5"
+                className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
               >
-                <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     {team && (
@@ -1309,34 +1273,6 @@ export default function ScorecardTab({
                     </button>
                   )}
                 </div>
-                </div>
-
-                {canEditScores && (
-                  <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mr-1">
-                      Quick:
-                    </span>
-                    {quickScoreOptions.map((val) => {
-                      const isSelected = gross === val;
-                      return (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() => handleScoreChange(rp, activeHoleIdx, 0, val)}
-                          className={`flex-1 py-1.5 rounded-lg text-xs font-extrabold transition-all active:scale-95 ${
-                            isSelected
-                              ? `${theme.headerBg} text-white shadow-xs`
-                              : val === activeHole.par
-                              ? 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
-                              : 'bg-stone-50 text-stone-700 border border-stone-200 hover:bg-stone-100'
-                          }`}
-                        >
-                          {val}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             );
           })}
