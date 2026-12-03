@@ -144,7 +144,7 @@ export default function ScorecardTab({
   ]);
 
   const effectiveScorecardFilter = useMemo(() => {
-    if (effectiveScorecardFilter === 'matchGroup' && !selectedMatchGroup) {
+    if (scorecardFilter === 'matchGroup' && !selectedMatchGroup) {
       return playingAsPlayer ? 'myGroup' : 'all';
     }
     if (scorecardFilter.startsWith('cc-group-')) {
