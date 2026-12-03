@@ -1381,7 +1381,7 @@ export default function App() {
         ].forEach(({ sideKey, ids, fallbackTeam, explicitTeamId }) => {
           const members = ids.map((id) => rosterById[id]).filter(Boolean);
           if (members.length === 0) return;
-          const inferredTeamId = explicitTeamId || members.find((m) => m.teamId)?.teamId;
+          const inferredTeamId = members.find((m) => m.teamId)?.teamId || explicitTeamId;
           const team = (inferredTeamId && teamsById[inferredTeamId]) || fallbackTeam;
           const memberCourseHcps = members.map((m) =>
             calculateCourseHandicap(
