@@ -1,9 +1,10 @@
 // src/ScorecardTab.jsx
 // Mobile-first live score entry for both 4-player individual rounds and 2-pair Captain's Choice rounds.
 // Uses USGA Course Handicap (from tee box Rating & Slope), locks non-active rounds for players,
+// shows live Match Play status (UP / DN / ALL SQUARE / DORMIE / Final) for the group,
 // includes dedicated Clear buttons for entered scores, and syncs Group filter pills with Matches/Pairings.
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -13,11 +14,30 @@ import {
   Minus,
   Plus,
   Radio,
+  Shield,
   Users,
   X
 } from 'lucide-react';
-import { calculateCourseHandicap, getStrokesForHole } from './formats';
+import {
+  calculateCourseHandicap,
+  getScrambleTeamHandicap,
+  getStrokesForHole
+} from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
+
+const MATCH_PLAY_FORMATS = new Set([
+  'best_ball_match',
+  'singles_match',
+  'best_ball_captains_choice',
+  'match_play',
+  'fourball_match'
+]);
+
+function shortPlayerName(name) {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return parts[0] || 'Player';
+  return `${parts[0]} ${parts[1][0]}.`;
+}
 
 export default function ScorecardTab({
   theme,
@@ -66,10 +86,249 @@ export default function ScorecardTab({
 
   const isRoundLive = activeRound?.status === 'live';
   const hasRatingSlope = Number(activeCourse?.slope) > 0;
+  const isMatchPlayRound = MATCH_PLAY_FORMATS.has(activeRound?.format);
 
   const myRoundGroup = playingAsPlayer
     ? availableGroups.find((g) => g.ids?.includes(playingAsPlayer.playerId))
     : null;
+
+  // Live Match Play Status cards for the currently visible group / players
+  const visibleMatchStatuses = useMemo(() => {
+    if (!isMatchPlayRound || !activeEvent || !activeRound) return [];
+    const groups = Array.isArray(activeRound.groups) ? activeRound.groups : [];
+    if (groups.length === 0) return [];
+
+    const visibleIds = new Set(
+      isCaptainsChoiceRound
+        ? filteredPairCards.flatMap((p) => p.playerIds || [])
+        : filteredScorecardPlayers.map((p) => p.playerId)
+    );
+    if (visibleIds.size === 0) return [];
+
+    const rosterById = {};
+    (activeEvent.roster || []).forEach((rp) => {
+      rosterById[rp.playerId] = rp;
+    });
+    const teamsById = {};
+    (activeEvent.teams || []).forEach((t) => {
+      teamsById[t.id] = t;
+    });
+    const fallbackTeamA = activeEvent.teams?.[0] || { id: 't_1', name: 'Side A', color: '#0B3D2E' };
+    const fallbackTeamB = activeEvent.teams?.[1] || { id: 't_2', name: 'Side B', color: '#991B1B' };
+
+    const holes = activeCourse?.holes || DEFAULT_PAR72_HOLES;
+    const useNet = activeRound.useNet !== false;
+    const isScramble = activeRound.format === 'best_ball_captains_choice';
+
+    const getCourseHcp = (pid) => {
+      const rp = rosterById[pid];
+      return calculateCourseHandicap(
+        rp?.handicap ?? 0,
+        activeCourse,
+        activeCourse?.parTotal,
+        useCourseHandicap
+      );
+    };
+
+    const results = [];
+
+    groups.forEach((group, gIdx) => {
+      const groupName = group.name || `Group ${gIdx + 1}`;
+      (group.matches || []).forEach((match, mIdx) => {
+        const sideAIds = (match.sideA || []).filter(Boolean);
+        const sideBIds = (match.sideB || []).filter(Boolean);
+        if (sideAIds.length === 0 || sideBIds.length === 0) return;
+
+        // Only include matches relevant to the currently filtered scorecard view
+        const touchesVisible = [...sideAIds, ...sideBIds].some((pid) => visibleIds.has(pid));
+        if (!touchesVisible) return;
+
+        const sideAMembers = sideAIds.map((id) => rosterById[id]).filter(Boolean);
+        const sideBMembers = sideBIds.map((id) => rosterById[id]).filter(Boolean);
+
+        const teamAId = match.sideATeamId || sideAMembers.find((m) => m.teamId)?.teamId;
+        const teamBId = match.sideBTeamId || sideBMembers.find((m) => m.teamId)?.teamId;
+        const teamA = (teamAId && teamsById[teamAId]) || fallbackTeamA;
+        const teamB = (teamBId && teamsById[teamBId]) || fallbackTeamB;
+
+        const sideALabel =
+          sideAMembers.length > 0
+            ? sideAMembers.map((m) => shortPlayerName(m.name)).join(' & ')
+            : teamA.name;
+        const sideBLabel =
+          sideBMembers.length > 0
+            ? sideBMembers.map((m) => shortPlayerName(m.name)).join(' & ')
+            : teamB.name;
+
+        const sideATeamHcp = isScramble
+          ? getScrambleTeamHandicap(sideAIds.map(getCourseHcp))
+          : 0;
+        const sideBTeamHcp = isScramble
+          ? getScrambleTeamHandicap(sideBIds.map(getCourseHcp))
+          : 0;
+
+        let netUp = 0; // positive = Side A leads, negative = Side B leads
+        let holesPlayed = 0;
+        let currentHoleResult = null;
+
+        for (let i = 0; i < 18; i++) {
+          const h = holes[i];
+          if (!h) continue;
+
+          let scoreA = null;
+          let scoreB = null;
+
+          if (isScramble) {
+            const aVals = sideAIds
+              .map((pid) =>
+                getHoleScoreFromMap(effectiveScoresMap, activeEvent.id, activeRound.id, pid, h.number)
+              )
+              .filter((v) => v !== null);
+            const bVals = sideBIds
+              .map((pid) =>
+                getHoleScoreFromMap(effectiveScoresMap, activeEvent.id, activeRound.id, pid, h.number)
+              )
+              .filter((v) => v !== null);
+            if (aVals.length > 0) {
+              scoreA = Math.min(...aVals) - (useNet ? getStrokesForHole(sideATeamHcp, h.si) : 0);
+            }
+            if (bVals.length > 0) {
+              scoreB = Math.min(...bVals) - (useNet ? getStrokesForHole(sideBTeamHcp, h.si) : 0);
+            }
+          } else {
+            const aNets = sideAIds
+              .map((pid) => {
+                const g = getHoleScoreFromMap(
+                  effectiveScoresMap,
+                  activeEvent.id,
+                  activeRound.id,
+                  pid,
+                  h.number
+                );
+                if (g === null) return null;
+                return g - (useNet ? getStrokesForHole(getCourseHcp(pid), h.si) : 0);
+              })
+              .filter((v) => v !== null);
+            const bNets = sideBIds
+              .map((pid) => {
+                const g = getHoleScoreFromMap(
+                  effectiveScoresMap,
+                  activeEvent.id,
+                  activeRound.id,
+                  pid,
+                  h.number
+                );
+                if (g === null) return null;
+                return g - (useNet ? getStrokesForHole(getCourseHcp(pid), h.si) : 0);
+              })
+              .filter((v) => v !== null);
+            if (aNets.length > 0) scoreA = Math.min(...aNets);
+            if (bNets.length > 0) scoreB = Math.min(...bNets);
+          }
+
+          if (scoreA !== null && scoreB !== null) {
+            holesPlayed += 1;
+            if (scoreA < scoreB) netUp += 1;
+            else if (scoreB < scoreA) netUp -= 1;
+
+            if (h.number === activeHole?.number) {
+              currentHoleResult = {
+                winner: scoreA < scoreB ? 'A' : scoreB < scoreA ? 'B' : 'H',
+                scoreA,
+                scoreB
+              };
+            }
+          }
+        }
+
+        const holesRemaining = 18 - holesPlayed;
+        const lead = Math.abs(netUp);
+        const isClinched = holesPlayed > 0 && lead > holesRemaining;
+        const isFinal =
+          holesPlayed > 0 &&
+          (holesPlayed === 18 || isClinched || activeRound.status === 'completed');
+        const isDormie = !isFinal && holesPlayed > 0 && lead > 0 && lead === holesRemaining;
+
+        let statusText = 'ALL SQUARE';
+        let thruText = holesPlayed === 0 ? 'Not started' : `Thru ${holesPlayed}`;
+        let sideATag = 'AS';
+        let sideBTag = 'AS';
+
+        if (holesPlayed === 0) {
+          statusText = 'ALL SQUARE';
+          sideATag = 'AS';
+          sideBTag = 'AS';
+        } else if (isClinched && holesRemaining > 0) {
+          statusText = `${lead} & ${holesRemaining}`;
+          thruText = 'FINAL';
+          sideATag = netUp > 0 ? `WON ${lead}&${holesRemaining}` : `LOST`;
+          sideBTag = netUp < 0 ? `WON ${lead}&${holesRemaining}` : `LOST`;
+        } else if (isFinal) {
+          if (netUp === 0) {
+            statusText = 'HALVED';
+            thruText = 'FINAL';
+            sideATag = 'AS';
+            sideBTag = 'AS';
+          } else {
+            statusText = `${lead} UP`;
+            thruText = 'FINAL';
+            sideATag = netUp > 0 ? `WON ${lead} UP` : `${lead} DN`;
+            sideBTag = netUp < 0 ? `WON ${lead} UP` : `${lead} DN`;
+          }
+        } else if (netUp === 0) {
+          statusText = 'ALL SQUARE';
+          sideATag = 'AS';
+          sideBTag = 'AS';
+        } else {
+          statusText = `${lead} UP`;
+          sideATag = netUp > 0 ? `${lead} UP` : `${lead} DN`;
+          sideBTag = netUp < 0 ? `${lead} UP` : `${lead} DN`;
+        }
+
+        const leaderSide = netUp > 0 ? 'A' : netUp < 0 ? 'B' : null;
+        const leaderName = leaderSide === 'A' ? sideALabel : leaderSide === 'B' ? sideBLabel : null;
+        const leaderColor = leaderSide === 'A' ? teamA.color : leaderSide === 'B' ? teamB.color : null;
+
+        results.push({
+          key: `${group.id || gIdx}-${match.id || mIdx}`,
+          groupName,
+          sideALabel,
+          sideBLabel,
+          teamA,
+          teamB,
+          sideAHasMe: playingAsPlayer ? sideAIds.includes(playingAsPlayer.playerId) : false,
+          sideBHasMe: playingAsPlayer ? sideBIds.includes(playingAsPlayer.playerId) : false,
+          netUp,
+          holesPlayed,
+          isFinal,
+          isDormie,
+          statusText,
+          thruText,
+          sideATag,
+          sideBTag,
+          leaderSide,
+          leaderName,
+          leaderColor,
+          currentHoleResult
+        });
+      });
+    });
+
+    return results;
+  }, [
+    isMatchPlayRound,
+    activeEvent,
+    activeRound,
+    activeCourse,
+    activeHole,
+    isCaptainsChoiceRound,
+    filteredPairCards,
+    filteredScorecardPlayers,
+    effectiveScoresMap,
+    useCourseHandicap,
+    playingAsPlayer,
+    getHoleScoreFromMap
+  ]);
 
   return (
     <div className="space-y-4">
@@ -311,6 +570,144 @@ export default function ScorecardTab({
           <ChevronRight className="w-6 h-6" />
         </button>
       </div>
+
+      {/* Live Group Match Status Strip */}
+      {visibleMatchStatuses.length > 0 && (
+        <div className="space-y-2">
+          {visibleMatchStatuses.map((m) => (
+            <div
+              key={m.key}
+              className="bg-white rounded-2xl border border-stone-200 p-3 shadow-xs space-y-2"
+            >
+              {/* Match Header */}
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold uppercase tracking-wider text-stone-500 inline-flex items-center gap-1">
+                  <Shield className="w-3.5 h-3.5 text-[#C8A24A]" />
+                  {m.groupName} Match Status
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {m.isDormie && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold uppercase text-[10px]">
+                      Dormie
+                    </span>
+                  )}
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${
+                      m.isFinal
+                        ? 'bg-stone-900 text-white'
+                        : m.holesPlayed > 0
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-stone-100 text-stone-500'
+                    }`}
+                  >
+                    {m.thruText}
+                  </span>
+                </div>
+              </div>
+
+              {/* Side A vs Center Status Pill vs Side B */}
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                {/* Side A */}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: m.teamA.color }}
+                    />
+                    <span className="font-bold text-xs sm:text-sm text-stone-900 truncate">
+                      {m.sideALabel}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <span
+                      className={`inline-block text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
+                        m.netUp > 0
+                          ? 'text-white'
+                          : m.netUp < 0
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-stone-100 text-stone-600'
+                      }`}
+                      style={m.netUp > 0 ? { backgroundColor: m.teamA.color } : undefined}
+                    >
+                      {m.sideATag}
+                    </span>
+                    {m.sideAHasMe && (
+                      <span className="text-[10px] font-semibold text-stone-400">You</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Center Status Pill */}
+                <div className="text-center px-1">
+                  <div
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold tracking-wide whitespace-nowrap shadow-xs ${
+                      m.leaderSide ? 'text-white' : 'bg-stone-100 text-stone-800 border border-stone-200'
+                    }`}
+                    style={m.leaderColor ? { backgroundColor: m.leaderColor } : undefined}
+                  >
+                    {m.statusText}
+                  </div>
+                  {m.leaderName && (
+                    <div className="text-[10px] font-bold text-stone-500 mt-0.5 max-w-[115px] truncate mx-auto">
+                      {m.leaderName}
+                    </div>
+                  )}
+                </div>
+
+                {/* Side B */}
+                <div className="min-w-0 text-right">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <span className="font-bold text-xs sm:text-sm text-stone-900 truncate">
+                      {m.sideBLabel}
+                    </span>
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: m.teamB.color }}
+                    />
+                  </div>
+                  <div className="mt-1 flex items-center justify-end gap-1.5">
+                    {m.sideBHasMe && (
+                      <span className="text-[10px] font-semibold text-stone-400">You</span>
+                    )}
+                    <span
+                      className={`inline-block text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
+                        m.netUp < 0
+                          ? 'text-white'
+                          : m.netUp > 0
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-stone-100 text-stone-600'
+                      }`}
+                      style={m.netUp < 0 ? { backgroundColor: m.teamB.color } : undefined}
+                    >
+                      {m.sideBTag}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Hole Outcome Note */}
+              {m.currentHoleResult && (
+                <div className="pt-1.5 border-t border-stone-100 text-[11px] text-center text-stone-500">
+                  Hole {activeHole.number}:{' '}
+                  {m.currentHoleResult.winner === 'H' ? (
+                    <span className="font-semibold text-stone-700">
+                      Halved (Net {m.currentHoleResult.scoreA})
+                    </span>
+                  ) : m.currentHoleResult.winner === 'A' ? (
+                    <span className="font-bold" style={{ color: m.teamA.color }}>
+                      {m.sideALabel} won hole ({m.currentHoleResult.scoreA} vs {m.currentHoleResult.scoreB})
+                    </span>
+                  ) : (
+                    <span className="font-bold" style={{ color: m.teamB.color }}>
+                      {m.sideBLabel} won hole ({m.currentHoleResult.scoreB} vs {m.currentHoleResult.scoreA})
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Quick Convenience Bar */}
       <div className="flex items-center justify-between px-1 gap-2">
