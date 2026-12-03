@@ -826,11 +826,17 @@ export default function SetupTab({
                       />
                       {activeEvent.teams.length > 2 && (
                         <button
-                          onClick={() =>
+                          onClick={() => {
+                            const nextTeams = activeEvent.teams.filter((tm) => tm.id !== t.id);
+                            const fallbackTeamId = nextTeams[0]?.id || '';
+                            const nextRoster = (activeEvent.roster || []).map((rp) =>
+                              rp.teamId === t.id ? { ...rp, teamId: fallbackTeamId } : rp
+                            );
                             updateActiveEventDoc({
-                              teams: activeEvent.teams.filter((tm) => tm.id !== t.id)
-                            })
-                          }
+                              teams: nextTeams,
+                              roster: nextRoster
+                            });
+                          }}
                           className="p-1.5 text-stone-400 hover:text-red-700"
                         >
                           <Trash2 className="w-4 h-4" />

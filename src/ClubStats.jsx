@@ -6,6 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { Award, Check, Crown, Flame, Pencil, Shield, Snowflake, Trophy, X } from 'lucide-react';
 import {
   calculateCourseHandicap,
+  getFormatById,
   getScrambleTeamHandicap,
   getStrokesForHole
 } from './formats';
@@ -70,10 +71,13 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
     rosterById[rp.playerId] = rp;
   });
 
+  const format = getFormatById(round.format);
   const useCourseHandicap = event.useCourseHandicap !== false;
   const useNet = round.useNet !== false;
+  const strokesOffLowMan = Boolean(round.strokesOffLowMan);
   const holes = course.holes || DEFAULT_PAR72_HOLES;
-  const isScramble = round.format === 'best_ball_captains_choice';
+  const isScramble = format.isScramble;
+  const isStrokeMatch = format.scoring === 'stroke';
 
   const getCourseHcp = (pid) => {
     const rp = rosterById[pid];
@@ -85,6 +89,17 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
     );
   };
 
+  const allPids = [...sideAIds, ...sideBIds];
+  const lowManHcp =
+    strokesOffLowMan && !isScramble && allPids.length > 0
+      ? Math.min(...allPids.map(getCourseHcp))
+      : 0;
+  const getPlayingHcp = (pid) => {
+    if (!useNet) return 0;
+    const ch = getCourseHcp(pid);
+    return strokesOffLowMan ? Math.max(0, ch - lowManHcp) : ch;
+  };
+
   const sideATeamHcp = isScramble
     ? getScrambleTeamHandicap(sideAIds.map(getCourseHcp))
     : 0;
@@ -93,6 +108,8 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
     : 0;
 
   let netUp = 0;
+  let totalA = 0;
+  let totalB = 0;
   let holesPlayed = 0;
 
   for (let i = 0; i < 18; i++) {
@@ -122,7 +139,7 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
         .map((pid) => {
           const g = getHoleGross(scoresMap, event.id, round.id, pid, h.number);
           if (g === null) return null;
-          const strokes = useNet ? getStrokesForHole(getCourseHcp(pid), h.si) : 0;
+          const strokes = useNet ? getStrokesForHole(getPlayingHcp(pid), h.si) : 0;
           return g - strokes;
         })
         .filter((v) => v !== null);
@@ -130,7 +147,7 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
         .map((pid) => {
           const g = getHoleGross(scoresMap, event.id, round.id, pid, h.number);
           if (g === null) return null;
-          const strokes = useNet ? getStrokesForHole(getCourseHcp(pid), h.si) : 0;
+          const strokes = useNet ? getStrokesForHole(getPlayingHcp(pid), h.si) : 0;
           return g - strokes;
         })
         .filter((v) => v !== null);
@@ -140,6 +157,8 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
 
     if (scoreA !== null && scoreB !== null) {
       holesPlayed += 1;
+      totalA += scoreA;
+      totalB += scoreB;
       if (scoreA < scoreB) netUp += 1;
       else if (scoreB < scoreA) netUp -= 1;
     }
@@ -148,7 +167,7 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
   if (holesPlayed === 0) return null;
 
   const holesRemaining = 18 - holesPlayed;
-  const isClinched = Math.abs(netUp) > holesRemaining;
+  const isClinched = !isStrokeMatch && Math.abs(netUp) > holesRemaining;
   const isFinal =
     holesPlayed === 18 ||
     isClinched ||
@@ -157,10 +176,11 @@ function evaluateMatchOutcome(match, round, event, course, scoresMap) {
 
   if (!isFinal) return null;
 
+  const diff = isStrokeMatch ? totalB - totalA : netUp;
   return {
     sideAIds,
     sideBIds,
-    winner: netUp > 0 ? 'A' : netUp < 0 ? 'B' : 'H'
+    winner: diff > 0 ? 'A' : diff < 0 ? 'B' : 'H'
   };
 }
 

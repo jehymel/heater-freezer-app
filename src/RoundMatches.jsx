@@ -532,7 +532,7 @@ export default function RoundMatches({
                 className="text-2xl font-extrabold tabular-nums"
                 style={{ color: teamA.color || '#065f46' }}
               >
-                {formatPoints(summary.teamAPoints)}
+                {formatPoints(summary.pointsByTeamId?.[teamA.id] ?? summary.teamAPoints)}
               </div>
             </div>
 
@@ -551,7 +551,7 @@ export default function RoundMatches({
                 className="text-2xl font-extrabold tabular-nums"
                 style={{ color: teamB.color || '#1e3a8a' }}
               >
-                {formatPoints(summary.teamBPoints)}
+                {formatPoints(summary.pointsByTeamId?.[teamB.id] ?? summary.teamBPoints)}
               </div>
             </div>
           </div>
@@ -1034,10 +1034,16 @@ export default function RoundMatches({
                                       <td
                                         key={h.holeNumber}
                                         className={`py-1 px-1 tabular-nums ${
-                                          h.winner === 'A'
-                                            ? 'font-bold bg-emerald-100 text-emerald-950 rounded'
-                                            : 'text-stone-700'
+                                          h.winner === 'A' ? 'font-bold rounded' : 'text-stone-700'
                                         }`}
+                                        style={
+                                          h.winner === 'A'
+                                            ? {
+                                                backgroundColor: `${sideATeam.color || '#065f46'}22`,
+                                                color: sideATeam.color || '#065f46'
+                                              }
+                                            : undefined
+                                        }
                                       >
                                         {h.sideAScore ?? '-'}
                                       </td>
@@ -1054,10 +1060,16 @@ export default function RoundMatches({
                                       <td
                                         key={h.holeNumber}
                                         className={`py-1 px-1 tabular-nums ${
-                                          h.winner === 'B'
-                                            ? 'font-bold bg-blue-100 text-blue-950 rounded'
-                                            : 'text-stone-700'
+                                          h.winner === 'B' ? 'font-bold rounded' : 'text-stone-700'
                                         }`}
+                                        style={
+                                          h.winner === 'B'
+                                            ? {
+                                                backgroundColor: `${sideBTeam.color || '#1e3a8a'}22`,
+                                                color: sideBTeam.color || '#1e3a8a'
+                                              }
+                                            : undefined
+                                        }
                                       >
                                         {h.sideBScore ?? '-'}
                                       </td>

@@ -54,7 +54,7 @@ export default function ChampionshipBoard({
         courseByRoundId,
         useCourseHandicap,
       }),
-    [rounds, players, effectiveTeams, scoresByRoundId, holesByRoundId, fallbackHoles]
+    [rounds, players, effectiveTeams, scoresByRoundId, holesByRoundId, fallbackHoles, courseByRoundId, useCourseHandicap]
   );
 
   const rankedTeams = useMemo(() => {

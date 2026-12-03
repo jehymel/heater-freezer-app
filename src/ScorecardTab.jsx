@@ -20,15 +20,18 @@ import {
 } from 'lucide-react';
 import {
   calculateCourseHandicap,
+  getFormatById,
   getScrambleTeamHandicap,
   getStrokesForHole
 } from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
 
-const MATCH_PLAY_FORMATS = new Set([
+const HEAD_TO_HEAD_FORMATS = new Set([
   'best_ball_match',
-  'singles_match',
+  'best_ball_stroke',
   'best_ball_captains_choice',
+  'singles_match',
+  'singles_stroke',
   'match_play',
   'fourball_match'
 ]);
@@ -86,15 +89,15 @@ export default function ScorecardTab({
 
   const isRoundLive = activeRound?.status === 'live';
   const hasRatingSlope = Number(activeCourse?.slope) > 0;
-  const isMatchPlayRound = MATCH_PLAY_FORMATS.has(activeRound?.format);
+  const isHeadToHeadRound = HEAD_TO_HEAD_FORMATS.has(activeRound?.format);
 
   const myRoundGroup = playingAsPlayer
     ? availableGroups.find((g) => g.ids?.includes(playingAsPlayer.playerId))
     : null;
 
-  // Live Match Play Status cards for the currently visible group / players
+  // Live Head-to-Head Match / Stroke Status cards for the currently visible group / players
   const visibleMatchStatuses = useMemo(() => {
-    if (!isMatchPlayRound || !activeEvent || !activeRound) return [];
+    if (!isHeadToHeadRound || !activeEvent || !activeRound) return [];
     const groups = Array.isArray(activeRound.groups) ? activeRound.groups : [];
     if (groups.length === 0) return [];
 
@@ -116,9 +119,12 @@ export default function ScorecardTab({
     const fallbackTeamA = activeEvent.teams?.[0] || { id: 't_1', name: 'Side A', color: '#0B3D2E' };
     const fallbackTeamB = activeEvent.teams?.[1] || { id: 't_2', name: 'Side B', color: '#991B1B' };
 
+    const format = getFormatById(activeRound.format);
     const holes = activeCourse?.holes || DEFAULT_PAR72_HOLES;
     const useNet = activeRound.useNet !== false;
-    const isScramble = activeRound.format === 'best_ball_captains_choice';
+    const strokesOffLowMan = Boolean(activeRound.strokesOffLowMan);
+    const isScramble = format.isScramble;
+    const isStrokeMatch = format.scoring === 'stroke';
 
     const getCourseHcp = (pid) => {
       const rp = rosterById[pid];
@@ -160,6 +166,17 @@ export default function ScorecardTab({
             ? sideBMembers.map((m) => shortPlayerName(m.name)).join(' & ')
             : teamB.name;
 
+        const allMatchPids = [...sideAIds, ...sideBIds];
+        const lowManHcp =
+          strokesOffLowMan && !isScramble && allMatchPids.length > 0
+            ? Math.min(...allMatchPids.map(getCourseHcp))
+            : 0;
+        const getPlayingHcp = (pid) => {
+          if (!useNet) return 0;
+          const ch = getCourseHcp(pid);
+          return strokesOffLowMan ? Math.max(0, ch - lowManHcp) : ch;
+        };
+
         const sideATeamHcp = isScramble
           ? getScrambleTeamHandicap(sideAIds.map(getCourseHcp))
           : 0;
@@ -168,6 +185,8 @@ export default function ScorecardTab({
           : 0;
 
         let netUp = 0; // positive = Side A leads, negative = Side B leads
+        let totalA = 0;
+        let totalB = 0;
         let holesPlayed = 0;
         let currentHoleResult = null;
 
@@ -206,7 +225,7 @@ export default function ScorecardTab({
                   h.number
                 );
                 if (g === null) return null;
-                return g - (useNet ? getStrokesForHole(getCourseHcp(pid), h.si) : 0);
+                return g - (useNet ? getStrokesForHole(getPlayingHcp(pid), h.si) : 0);
               })
               .filter((v) => v !== null);
             const bNets = sideBIds
@@ -219,7 +238,7 @@ export default function ScorecardTab({
                   h.number
                 );
                 if (g === null) return null;
-                return g - (useNet ? getStrokesForHole(getCourseHcp(pid), h.si) : 0);
+                return g - (useNet ? getStrokesForHole(getPlayingHcp(pid), h.si) : 0);
               })
               .filter((v) => v !== null);
             if (aNets.length > 0) scoreA = Math.min(...aNets);
@@ -228,6 +247,8 @@ export default function ScorecardTab({
 
           if (scoreA !== null && scoreB !== null) {
             holesPlayed += 1;
+            totalA += scoreA;
+            totalB += scoreB;
             if (scoreA < scoreB) netUp += 1;
             else if (scoreB < scoreA) netUp -= 1;
 
@@ -242,29 +263,44 @@ export default function ScorecardTab({
         }
 
         const holesRemaining = 18 - holesPlayed;
-        const lead = Math.abs(netUp);
-        const isClinched = holesPlayed > 0 && lead > holesRemaining;
+        const effectiveLeadSigned = isStrokeMatch ? totalB - totalA : netUp;
+        const lead = Math.abs(effectiveLeadSigned);
+        const isClinched = !isStrokeMatch && holesPlayed > 0 && lead > holesRemaining;
         const isFinal =
           holesPlayed > 0 &&
           (holesPlayed === 18 || isClinched || activeRound.status === 'completed');
-        const isDormie = !isFinal && holesPlayed > 0 && lead > 0 && lead === holesRemaining;
+        const isDormie =
+          !isStrokeMatch && !isFinal && holesPlayed > 0 && lead > 0 && lead === holesRemaining;
 
-        let statusText = 'ALL SQUARE';
+        let statusText = isStrokeMatch ? 'TIED' : 'ALL SQUARE';
         let thruText = holesPlayed === 0 ? 'Not started' : `Thru ${holesPlayed}`;
-        let sideATag = 'AS';
-        let sideBTag = 'AS';
+        let sideATag = isStrokeMatch ? 'EVEN' : 'AS';
+        let sideBTag = isStrokeMatch ? 'EVEN' : 'AS';
 
         if (holesPlayed === 0) {
-          statusText = 'ALL SQUARE';
-          sideATag = 'AS';
-          sideBTag = 'AS';
+          statusText = isStrokeMatch ? 'TIED' : 'ALL SQUARE';
+          sideATag = isStrokeMatch ? 'EVEN' : 'AS';
+          sideBTag = isStrokeMatch ? 'EVEN' : 'AS';
+        } else if (isStrokeMatch) {
+          if (isFinal) thruText = 'FINAL';
+          if (effectiveLeadSigned === 0) {
+            statusText = 'TIED';
+            sideATag = `${totalA}`;
+            sideBTag = `${totalB}`;
+          } else {
+            statusText = `BY ${lead}`;
+            sideATag =
+              effectiveLeadSigned > 0 ? `${totalA} (-${lead})` : `${totalA} (+${lead})`;
+            sideBTag =
+              effectiveLeadSigned < 0 ? `${totalB} (-${lead})` : `${totalB} (+${lead})`;
+          }
         } else if (isClinched && holesRemaining > 0) {
           statusText = `${lead} & ${holesRemaining}`;
           thruText = 'FINAL';
-          sideATag = netUp > 0 ? `WON ${lead}&${holesRemaining}` : `LOST`;
-          sideBTag = netUp < 0 ? `WON ${lead}&${holesRemaining}` : `LOST`;
+          sideATag = effectiveLeadSigned > 0 ? `WON ${lead}&${holesRemaining}` : `LOST`;
+          sideBTag = effectiveLeadSigned < 0 ? `WON ${lead}&${holesRemaining}` : `LOST`;
         } else if (isFinal) {
-          if (netUp === 0) {
+          if (effectiveLeadSigned === 0) {
             statusText = 'HALVED';
             thruText = 'FINAL';
             sideATag = 'AS';
@@ -272,20 +308,20 @@ export default function ScorecardTab({
           } else {
             statusText = `${lead} UP`;
             thruText = 'FINAL';
-            sideATag = netUp > 0 ? `WON ${lead} UP` : `${lead} DN`;
-            sideBTag = netUp < 0 ? `WON ${lead} UP` : `${lead} DN`;
+            sideATag = effectiveLeadSigned > 0 ? `WON ${lead} UP` : `${lead} DN`;
+            sideBTag = effectiveLeadSigned < 0 ? `WON ${lead} UP` : `${lead} DN`;
           }
-        } else if (netUp === 0) {
+        } else if (effectiveLeadSigned === 0) {
           statusText = 'ALL SQUARE';
           sideATag = 'AS';
           sideBTag = 'AS';
         } else {
           statusText = `${lead} UP`;
-          sideATag = netUp > 0 ? `${lead} UP` : `${lead} DN`;
-          sideBTag = netUp < 0 ? `${lead} UP` : `${lead} DN`;
+          sideATag = effectiveLeadSigned > 0 ? `${lead} UP` : `${lead} DN`;
+          sideBTag = effectiveLeadSigned < 0 ? `${lead} UP` : `${lead} DN`;
         }
 
-        const leaderSide = netUp > 0 ? 'A' : netUp < 0 ? 'B' : null;
+        const leaderSide = effectiveLeadSigned > 0 ? 'A' : effectiveLeadSigned < 0 ? 'B' : null;
         const leaderName = leaderSide === 'A' ? sideALabel : leaderSide === 'B' ? sideBLabel : null;
         const leaderColor = leaderSide === 'A' ? teamA.color : leaderSide === 'B' ? teamB.color : null;
 
@@ -298,7 +334,7 @@ export default function ScorecardTab({
           teamB,
           sideAHasMe: playingAsPlayer ? sideAIds.includes(playingAsPlayer.playerId) : false,
           sideBHasMe: playingAsPlayer ? sideBIds.includes(playingAsPlayer.playerId) : false,
-          netUp,
+          netUp: effectiveLeadSigned,
           holesPlayed,
           isFinal,
           isDormie,
@@ -316,7 +352,7 @@ export default function ScorecardTab({
 
     return results;
   }, [
-    isMatchPlayRound,
+    isHeadToHeadRound,
     activeEvent,
     activeRound,
     activeCourse,

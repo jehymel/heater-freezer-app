@@ -479,6 +479,15 @@ export default function App() {
     }
   };
 
+  const handleSelectRound = (roundId) => {
+    setActiveRoundId(roundId);
+    setActiveHoleIdx(0);
+    setSelectedMatchGroup(null);
+    setScorecardFilter((prev) =>
+      prev === 'matchGroup' ? (playingAsPlayer ? 'myGroup' : 'all') : prev
+    );
+  };
+
   const handleSelectEvent = (eventId) => {
     setActiveEventId(eventId);
     if (typeof window !== 'undefined') {
@@ -721,7 +730,7 @@ export default function App() {
       return r;
     });
     await updateActiveEventDoc({ rounds: nextRounds });
-    setActiveRoundId(roundId);
+    handleSelectRound(roundId);
     showToast(`${activeEvent.rounds[targetIdx].name} is now Active (LIVE)`);
   };
 
@@ -1916,10 +1925,7 @@ export default function App() {
             <div className="shrink-0">
               <select
                 value={activeRound.id}
-                onChange={(e) => {
-                  setActiveRoundId(e.target.value);
-                  setActiveHoleIdx(0);
-                }}
+                onChange={(e) => handleSelectRound(e.target.value)}
                 aria-label="Select Round"
                 className="bg-black/25 text-white text-xs font-bold px-2.5 py-2 rounded-lg border border-white/25 focus:outline-none focus:ring-2 focus:ring-white/50"
               >
@@ -2153,10 +2159,7 @@ export default function App() {
                   <button
                     key={r.id}
                     type="button"
-                    onClick={() => {
-                      setActiveRoundId(r.id);
-                      setActiveHoleIdx(0);
-                    }}
+                    onClick={() => handleSelectRound(r.id)}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-all ${
                       isAct
                         ? `${theme.headerBg} text-white border-transparent shadow-sm`
@@ -2225,8 +2228,7 @@ export default function App() {
             liveRound={liveRound}
             onJumpToLiveRound={() => {
               if (liveRound) {
-                setActiveRoundId(liveRound.id);
-                setActiveHoleIdx(0);
+                handleSelectRound(liveRound.id);
               }
             }}
             helpers={SCORECARD_HELPERS}
