@@ -494,9 +494,7 @@ export default function App() {
     setActiveRoundId(roundId);
     setActiveHoleIdx(0);
     setSelectedMatchGroup(null);
-    setScorecardFilter((prev) =>
-      prev === 'matchGroup' ? (playingAsPlayer ? 'myGroup' : 'all') : prev
-    );
+    setScorecardFilter(playingAsPlayer ? 'myGroup' : 'all');
   };
 
   const handleSelectEvent = (eventId) => {
@@ -509,6 +507,7 @@ export default function App() {
     setActiveRoundId(null);
     setActiveHoleIdx(0);
     setSelectedMatchGroup(null);
+    setScorecardFilter(playingAsPlayerId ? 'myGroup' : 'all');
     setShowEventSwitcherModal(false);
     saveUserPrefs({ lastEventId: eventId });
   };
@@ -1008,19 +1007,22 @@ export default function App() {
     }
     const targetEv = events.find((e) => e.id === eventId);
     try {
-      const batch = writeBatch(db);
-      batch.delete(publicDoc('golf_events', eventId));
-      Object.keys(scoresMap).forEach((docId) => {
-        if (docId.startsWith(`${eventId}__`)) {
-          batch.delete(publicDoc('golf_scores', docId));
-        }
-      });
-      activities.forEach((act) => {
-        if (act.eventId === eventId) {
-          batch.delete(publicDoc('golf_activity', act.id));
-        }
-      });
-      await batch.commit();
+      const refsToDelete = [
+        publicDoc('golf_events', eventId),
+        ...Object.keys(scoresMap)
+          .filter((docId) => docId.startsWith(`${eventId}__`))
+          .map((docId) => publicDoc('golf_scores', docId)),
+        ...activities
+          .filter((act) => act.eventId === eventId)
+          .map((act) => publicDoc('golf_activity', act.id))
+      ];
+
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < refsToDelete.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        refsToDelete.slice(i, i + CHUNK_SIZE).forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
 
       if (activeEventId === eventId) {
         const nextEv = remainingPlayable[0];

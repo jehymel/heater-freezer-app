@@ -143,6 +143,25 @@ export default function ScorecardTab({
     getHoleScoreFromMap
   ]);
 
+  const effectiveScorecardFilter = useMemo(() => {
+    if (effectiveScorecardFilter === 'matchGroup' && !selectedMatchGroup) {
+      return playingAsPlayer ? 'myGroup' : 'all';
+    }
+    if (scorecardFilter.startsWith('cc-group-')) {
+      const targetId = scorecardFilter.replace('cc-group-', '');
+      const exists = (activeRound?.groups || []).some(
+        (g, idx) => (g.id || `group-${idx + 1}`) === targetId
+      );
+      if (!exists) return playingAsPlayer ? 'myGroup' : 'all';
+    }
+    if (scorecardFilter.startsWith('group-')) {
+      const targetId = scorecardFilter.replace('group-', '');
+      const exists = availableGroups.some((g) => String(g.id) === targetId);
+      if (!exists) return playingAsPlayer ? 'myGroup' : 'all';
+    }
+    return scorecardFilter;
+  }, [scorecardFilter, selectedMatchGroup, activeRound?.groups, availableGroups, playingAsPlayer]);
+
   const isRoundLive = activeRound?.status === 'live';
   const hasRatingSlope = Number(activeCourse?.slope) > 0;
   const isHeadToHeadRound = HEAD_TO_HEAD_FORMATS.has(activeRound?.format);
@@ -458,7 +477,7 @@ export default function ScorecardTab({
             <button
               onClick={() => setScorecardFilter('matchGroup')}
               className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                scorecardFilter === 'matchGroup'
+                effectiveScorecardFilter === 'matchGroup'
                   ? `${theme.pillActive} border-transparent`
                   : 'bg-white text-stone-700 border-stone-200'
               }`}
@@ -471,7 +490,7 @@ export default function ScorecardTab({
               <button
                 onClick={() => setScorecardFilter('myGroup')}
                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                  scorecardFilter === 'myGroup'
+                  effectiveScorecardFilter === 'myGroup'
                     ? `${theme.pillActive} border-transparent`
                     : 'bg-white text-stone-700 border-stone-200'
                 }`}
@@ -481,7 +500,7 @@ export default function ScorecardTab({
               <button
                 onClick={() => setScorecardFilter('mine')}
                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                  scorecardFilter === 'mine'
+                  effectiveScorecardFilter === 'mine'
                     ? `${theme.pillActive} border-transparent`
                     : 'bg-white text-stone-700 border-stone-200'
                 }`}
@@ -493,7 +512,7 @@ export default function ScorecardTab({
           <button
             onClick={() => setScorecardFilter('all')}
             className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-              scorecardFilter === 'all'
+              effectiveScorecardFilter === 'all'
                 ? `${theme.pillActive} border-transparent`
                 : 'bg-white text-stone-700 border-stone-200'
             }`}
@@ -507,7 +526,7 @@ export default function ScorecardTab({
                 key={gId}
                 onClick={() => setScorecardFilter(`cc-group-${gId}`)}
                 className={`px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
-                  scorecardFilter === `cc-group-${gId}`
+                  effectiveScorecardFilter === `cc-group-${gId}`
                     ? `${theme.pillActive} border-transparent`
                     : 'bg-white text-stone-600 border-stone-200'
                 }`}
@@ -523,7 +542,7 @@ export default function ScorecardTab({
             <button
               onClick={() => setScorecardFilter('matchGroup')}
               className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                scorecardFilter === 'matchGroup'
+                effectiveScorecardFilter === 'matchGroup'
                   ? `${theme.pillActive} border-transparent`
                   : 'bg-white text-stone-700 border-stone-200'
               }`}
@@ -536,7 +555,7 @@ export default function ScorecardTab({
               <button
                 onClick={() => setScorecardFilter('myGroup')}
                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                  scorecardFilter === 'myGroup'
+                  effectiveScorecardFilter === 'myGroup'
                     ? `${theme.pillActive} border-transparent`
                     : 'bg-white text-stone-700 border-stone-200'
                 }`}
@@ -546,7 +565,7 @@ export default function ScorecardTab({
               <button
                 onClick={() => setScorecardFilter('mine')}
                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-                  scorecardFilter === 'mine'
+                  effectiveScorecardFilter === 'mine'
                     ? `${theme.pillActive} border-transparent`
                     : 'bg-white text-stone-700 border-stone-200'
                 }`}
@@ -558,7 +577,7 @@ export default function ScorecardTab({
           <button
             onClick={() => setScorecardFilter('all')}
             className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-all ${
-              scorecardFilter === 'all'
+              effectiveScorecardFilter === 'all'
                 ? `${theme.pillActive} border-transparent`
                 : 'bg-white text-stone-700 border-stone-200'
             }`}
@@ -570,7 +589,7 @@ export default function ScorecardTab({
               key={g.id}
               onClick={() => setScorecardFilter(`group-${g.id}`)}
               className={`px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
-                scorecardFilter === `group-${g.id}`
+                effectiveScorecardFilter === `group-${g.id}`
                   ? `${theme.pillActive} border-transparent`
                   : 'bg-white text-stone-600 border-stone-200'
               }`}
