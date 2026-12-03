@@ -206,11 +206,11 @@ export default function RoundMatches({
   }, [groups, players]);
 
   const resolveSideTeam = (sideIds, explicitTeamId, fallbackTeam) => {
-    if (explicitTeamId && teamsById[explicitTeamId]) return teamsById[explicitTeamId];
     for (const pid of sideIds || []) {
       const tId = playersById[pid]?.teamId ?? playersById[pid]?.team;
       if (tId && teamsById[tId]) return teamsById[tId];
     }
+    if (explicitTeamId && teamsById[explicitTeamId]) return teamsById[explicitTeamId];
     return fallbackTeam;
   };
 
