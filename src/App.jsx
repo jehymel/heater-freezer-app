@@ -1840,9 +1840,9 @@ export default function App() {
   ];
 
   return (
-    <div className={`min-h-screen ${theme.surfaceBg} text-[#1C2421] pb-24 sm:pb-12 font-sans`}>
+    <div className={`min-h-screen ${theme.surfaceBg} text-[#1C2421] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-12 font-sans`}>
       {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50">
+        <div className="fixed left-1/2 -translate-x-1/2 z-50" style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}>
           <div
             className={`flex items-center gap-2 px-4 py-2.5 rounded-full shadow-xl text-sm font-semibold border ${
               toast.type === 'error'
@@ -1865,7 +1865,7 @@ export default function App() {
       )}
 
       {/* TOP HEADER */}
-      <header className={`${theme.headerBg} text-white border-b-4 ${theme.headerBorder} sticky top-0 z-30 shadow-md`}>
+      <header className={`${theme.headerBg} text-white border-b-4 ${theme.headerBorder} sticky top-0 z-30 shadow-md`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
         <div className="max-w-4xl mx-auto px-3 sm:px-4 py-2.5">
           <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10 text-[11px]">
             <div className="flex items-center gap-2">
@@ -2378,7 +2378,7 @@ export default function App() {
       </main>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}>
+      <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`} style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className={`grid ${isSpectator ? 'grid-cols-3' : 'grid-cols-5'} h-16`}>
           {navTabs.map((t) => {
             const Icon = t.icon;
