@@ -144,7 +144,14 @@ export default function App() {
 
   const [optimisticScores, setOptimisticScores] = useState({});
 
-  const [activeEventId, setActiveEventId] = useState(null);
+  const [activeEventId, setActiveEventId] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem('hf_last_event_id') || null;
+    } catch {
+      return null;
+    }
+  });
   const [activeRoundId, setActiveRoundId] = useState(null);
   const [activeTab, setActiveTab] = useState('leaderboard'); // 'leaderboard' | 'matches' | 'scorecard' | 'setup'
   const [setupSubTab, setSetupSubTab] = useState('events');
@@ -375,6 +382,15 @@ export default function App() {
   }, [playableEvents, events, activeEventId, userPrefs.lastEventId, urlParams.code]);
 
   useEffect(() => {
+    if (!activeEventId || isSpectator || typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('hf_last_event_id', activeEventId);
+    } catch {
+      // ignore storage errors (e.g., Safari Private Mode)
+    }
+  }, [activeEventId, isSpectator]);
+
+  useEffect(() => {
     if (
       isSpectator &&
       activeTab !== 'leaderboard' &&
@@ -465,6 +481,11 @@ export default function App() {
 
   const handleSelectEvent = (eventId) => {
     setActiveEventId(eventId);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('hf_last_event_id', eventId);
+      } catch {}
+    }
     setActiveRoundId(null);
     setActiveHoleIdx(0);
     setSelectedMatchGroup(null);
