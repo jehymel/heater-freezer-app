@@ -79,6 +79,7 @@ export default function SetupTab({
   scoresMap,
   applyQuickTemplate,
   handleSelectEvent,
+  handleDeleteEvent,
   handleCompleteAndCrownChampion,
   handleAddPastChampion,
   handleDeletePastChampion,
@@ -119,6 +120,7 @@ export default function SetupTab({
   const [scannedDraft, setScannedDraft] = useState(null);
   const [showYardagesByCourseId, setShowYardagesByCourseId] = useState({});
   const [selectedTeeByCourseId, setSelectedTeeByCourseId] = useState({});
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState(null);
 
   const playableEvents = (events || []).filter((ev) => !ev.isHistorical);
 
@@ -452,15 +454,53 @@ export default function SetupTab({
                         <strong className="font-mono text-stone-700">{ev.joinCode}</strong>
                       </div>
                     </div>
-                    <span
-                      className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
-                        isSelected
-                          ? `${theme.headerBg} text-white`
-                          : 'bg-white border border-stone-300 text-stone-700'
-                      }`}
-                    >
-                      {isSelected ? 'Viewing' : 'Open'}
-                    </span>
+                    <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectEvent(ev.id)}
+                        className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
+                          isSelected
+                            ? `${theme.headerBg} text-white`
+                            : 'bg-white border border-stone-300 text-stone-700 hover:bg-stone-100'
+                        }`}
+                      >
+                        {isSelected ? 'Viewing' : 'Open'}
+                      </button>
+                      {commissionerUnlocked && handleDeleteEvent && playableEvents.length > 1 && (
+                        confirmDeleteEventId === ev.id ? (
+                          <div className="flex items-center gap-1 bg-red-50 border border-red-200 rounded-lg px-2 py-1">
+                            <span className="text-[11px] font-bold text-red-800">Delete?</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleDeleteEvent(ev.id);
+                                setConfirmDeleteEventId(null);
+                              }}
+                              className="px-2 py-0.5 rounded bg-red-700 text-white text-[11px] font-bold hover:bg-red-800"
+                            >
+                              Yes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteEventId(null)}
+                              className="px-2 py-0.5 rounded bg-white border border-stone-300 text-stone-700 text-[11px] font-bold"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteEventId(ev.id)}
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-red-700 hover:bg-red-50 transition-colors"
+                            title={`Delete ${ev.name}`}
+                            aria-label={`Delete ${ev.name}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
                 );
               })}

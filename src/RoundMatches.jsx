@@ -189,20 +189,23 @@ export default function RoundMatches({
     ]
   );
 
-  const { duplicateIds, unassignedPlayers } = useMemo(() => {
+  const { duplicateIds, unassignedPlayers, playerGroupMap } = useMemo(() => {
     const counts = {};
-    groups.forEach((g) => {
+    const groupByPlayer = {};
+    groups.forEach((g, gIdx) => {
+      const gLabel = g.name || `Group ${gIdx + 1}`;
       (g.matches || []).forEach((m) => {
         [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
           if (!pid) return;
           counts[pid] = (counts[pid] || 0) + 1;
+          if (!groupByPlayer[pid]) groupByPlayer[pid] = gLabel;
         });
       });
     });
 
     const dupes = new Set(Object.keys(counts).filter((pid) => counts[pid] > 1));
     const unassigned = players.filter((p) => !counts[p.id]);
-    return { duplicateIds: dupes, unassignedPlayers: unassigned };
+    return { duplicateIds: dupes, unassignedPlayers: unassigned, playerGroupMap: groupByPlayer };
   }, [groups, players]);
 
   const resolveSideTeam = (sideIds, explicitTeamId, fallbackTeam) => {
@@ -397,6 +400,17 @@ export default function RoundMatches({
   const renderPlayerSelect = (groupIdx, matchIdx, sideKey, slotIdx, currentVal, primaryList, fallbackList) => {
     const isDuplicate = currentVal && duplicateIds.has(currentVal);
 
+    const renderOption = (p) => {
+      const assignedGroup = playerGroupMap[p.id];
+      const takenElsewhere = Boolean(assignedGroup && p.id !== currentVal);
+      return (
+        <option key={p.id} value={p.id} disabled={takenElsewhere}>
+          {p.name} (CH {getPlayerCH(p)})
+          {takenElsewhere ? ` · In ${assignedGroup}` : ''}
+        </option>
+      );
+    };
+
     if (isMultiTeam) {
       return (
         <select
@@ -412,11 +426,7 @@ export default function RoundMatches({
             if (members.length === 0) return null;
             return (
               <optgroup key={t.id} label={t.name}>
-                {members.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} (CH {getPlayerCH(p)})
-                  </option>
-                ))}
+                {members.map(renderOption)}
               </optgroup>
             );
           })}
@@ -434,19 +444,11 @@ export default function RoundMatches({
       >
         <option value="">-- Select golfer --</option>
         <optgroup label={sideKey === 'sideA' ? teamA.name : teamB.name}>
-          {primaryList.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} (CH {getPlayerCH(p)})
-            </option>
-          ))}
+          {primaryList.map(renderOption)}
         </optgroup>
         {fallbackList.length > 0 && (
           <optgroup label="Other Roster">
-            {fallbackList.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (CH {getPlayerCH(p)})
-              </option>
-            ))}
+            {fallbackList.map(renderOption)}
           </optgroup>
         )}
       </select>

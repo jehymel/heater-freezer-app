@@ -32,7 +32,9 @@ import {
   ExternalLink,
   Eye,
   WifiOff,
-  Crown
+  Crown,
+  Lock,
+  Unlock
 } from 'lucide-react';
 import { auth, db, publicCol, publicDoc, userPrefDoc } from './firebase';
 import RoundMatches from './RoundMatches';
@@ -532,7 +534,7 @@ export default function App() {
     }
   };
 
-  const handleScoreChange = async (rosterPlayer, holeIdx, delta) => {
+  const handleScoreChange = async (rosterPlayer, holeIdx, delta, explicitScore = null) => {
     if (!canEditActiveRoundScores) {
       showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
       return;
@@ -550,7 +552,9 @@ export default function App() {
     );
 
     const nextVal =
-      currentVal === null
+      explicitScore !== null && explicitScore !== undefined
+        ? Math.max(1, Math.min(15, Number(explicitScore)))
+        : currentVal === null
         ? delta < 0
           ? Math.max(1, hole.par - 1)
           : hole.par
@@ -983,6 +987,40 @@ export default function App() {
     } catch (err) {
       console.error('Create event error:', err);
       showToast('Failed to create event', 'error');
+    }
+  };
+
+  const handleDeleteEvent = async (eventId) => {
+    if (!user || !eventId) return;
+    const remainingPlayable = playableEvents.filter((e) => e.id !== eventId);
+    if (remainingPlayable.length === 0) {
+      showToast('Keep at least one active event in the app', 'error');
+      return;
+    }
+    const targetEv = events.find((e) => e.id === eventId);
+    try {
+      const batch = writeBatch(db);
+      batch.delete(publicDoc('golf_events', eventId));
+      Object.keys(scoresMap).forEach((docId) => {
+        if (docId.startsWith(`${eventId}__`)) {
+          batch.delete(publicDoc('golf_scores', docId));
+        }
+      });
+      activities.forEach((act) => {
+        if (act.eventId === eventId) {
+          batch.delete(publicDoc('golf_activity', act.id));
+        }
+      });
+      await batch.commit();
+
+      if (activeEventId === eventId) {
+        const nextEv = remainingPlayable[0];
+        handleSelectEvent(nextEv.id);
+      }
+      showToast(`Deleted ${targetEv?.name || 'event'}`);
+    } catch (err) {
+      console.error('Delete event error:', err);
+      showToast('Failed to delete event', 'error');
     }
   };
 
@@ -1486,7 +1524,7 @@ export default function App() {
     };
   };
 
-  const handlePairScoreChange = async (pair, holeIdx, delta) => {
+  const handlePairScoreChange = async (pair, holeIdx, delta, explicitScore = null) => {
     if (!canEditActiveRoundScores) {
       showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
       return;
@@ -1497,7 +1535,9 @@ export default function App() {
     const currentVal = getPairHoleGross(pair.playerIds, hole.number);
 
     const nextVal =
-      currentVal === null
+      explicitScore !== null && explicitScore !== undefined
+        ? Math.max(1, Math.min(15, Number(explicitScore)))
+        : currentVal === null
         ? delta < 0
           ? Math.max(1, hole.par - 1)
           : hole.par
@@ -1869,6 +1909,34 @@ export default function App() {
               </span>
             ) : (
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    commissionerUnlocked
+                      ? setCommissionerUnlocked(false)
+                      : setShowPinPrompt(true)
+                  }
+                  className={`flex items-center gap-1 px-2 py-1 rounded-full transition-colors font-semibold ${
+                    commissionerUnlocked
+                      ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/40 hover:bg-emerald-500/35'
+                      : 'bg-white/10 text-white/80 hover:bg-white/20'
+                  }`}
+                  title={
+                    commissionerUnlocked
+                      ? 'Commissioner Mode Unlocked (Tap to lock)'
+                      : 'Unlock Commissioner Mode'
+                  }
+                >
+                  {commissionerUnlocked ? (
+                    <Unlock className="w-3.5 h-3.5 text-emerald-300" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 text-white/70" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {commissionerUnlocked ? 'Commish' : 'Lock'}
+                  </span>
+                </button>
+
                 <button
                   onClick={() => setShowPlayingAsModal(true)}
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 transition-colors font-semibold"
@@ -2271,6 +2339,7 @@ export default function App() {
             scoresMap={effectiveScoresMap}
             applyQuickTemplate={applyQuickTemplate}
             handleSelectEvent={handleSelectEvent}
+            handleDeleteEvent={handleDeleteEvent}
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
             handleAddPastChampion={handleAddPastChampion}
             handleDeletePastChampion={handleDeletePastChampion}

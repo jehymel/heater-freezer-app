@@ -4,12 +4,14 @@
 // shows live Match Play status (UP / DN / ALL SQUARE / DORMIE / Final) for the group,
 // includes dedicated Clear buttons for entered scores, and syncs Group filter pills with Matches/Pairings.
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  LayoutGrid,
   Lock,
   Minus,
   Plus,
@@ -86,6 +88,66 @@ export default function ScorecardTab({
     ScoreBadge,
     StrokeDots
   } = helpers;
+
+  const [viewMode, setViewMode] = useState('hole'); // 'hole' | 'fullCard'
+  const touchStartXRef = useRef(null);
+
+  const handleBannerTouchStart = (e) => {
+    if (e.touches && e.touches.length === 1) {
+      touchStartXRef.current = e.touches[0].clientX;
+    }
+  };
+
+  const handleBannerTouchEnd = (e) => {
+    if (touchStartXRef.current === null || !e.changedTouches?.length) return;
+    const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(dx) < 40) return;
+    if (dx < 0) {
+      setActiveHoleIdx((i) => Math.min(17, i + 1));
+    } else {
+      setActiveHoleIdx((i) => Math.max(0, i - 1));
+    }
+  };
+
+  const holesList = activeCourse?.holes || DEFAULT_PAR72_HOLES;
+  const quickScoreOptions = useMemo(() => {
+    const par = Number(activeHole?.par) || 4;
+    const minVal = Math.max(1, par - 1);
+    return [minVal, minVal + 1, minVal + 2, minVal + 3, minVal + 4];
+  }, [activeHole?.par]);
+
+  const isCurrentHoleComplete = useMemo(() => {
+    if (isCaptainsChoiceRound) {
+      return (
+        filteredPairCards.length > 0 &&
+        filteredPairCards.every((pair) => getPairHoleGross(pair.playerIds, activeHole.number) !== null)
+      );
+    }
+    return (
+      filteredScorecardPlayers.length > 0 &&
+      filteredScorecardPlayers.every(
+        (p) =>
+          getHoleScoreFromMap(
+            effectiveScoresMap,
+            activeEvent.id,
+            activeRound.id,
+            p.playerId,
+            activeHole.number
+          ) !== null
+      )
+    );
+  }, [
+    isCaptainsChoiceRound,
+    filteredPairCards,
+    filteredScorecardPlayers,
+    effectiveScoresMap,
+    activeEvent.id,
+    activeRound.id,
+    activeHole.number,
+    getPairHoleGross,
+    getHoleScoreFromMap
+  ]);
 
   const isRoundLive = activeRound?.status === 'live';
   const hasRatingSlope = Number(activeCourse?.slope) > 0;
@@ -525,6 +587,192 @@ export default function ScorecardTab({
         </div>
       )}
 
+      {/* View Mode Toggle: Hole View vs Full 18-Hole Card */}
+      <div className="flex items-center justify-between gap-2 bg-white rounded-xl p-1.5 border border-stone-200 shadow-xs">
+        <div className="grid grid-cols-2 gap-1 flex-1">
+          <button
+            type="button"
+            onClick={() => setViewMode('hole')}
+            className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+              viewMode === 'hole'
+                ? `${theme.headerBg} text-white shadow-xs`
+                : 'text-stone-600 hover:bg-stone-50'
+            }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            Hole View
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('fullCard')}
+            className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+              viewMode === 'fullCard'
+                ? `${theme.headerBg} text-white shadow-xs`
+                : 'text-stone-600 hover:bg-stone-50'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            Full Card (18 Holes)
+          </button>
+        </div>
+      </div>
+
+      {viewMode === 'fullCard' ? (
+        <div className="space-y-4">
+          <div className="text-[11px] text-stone-500 px-1 flex items-center justify-between">
+            <span>Tap any hole cell to jump directly to that hole to edit.</span>
+            <span className="font-semibold text-stone-700">{activeRound.name}</span>
+          </div>
+          {[0, 9].map((startIdx) => {
+            const nineHoles = holesList.slice(startIdx, startIdx + 9);
+            const ninePar = nineHoles.reduce((s, h) => s + (Number(h.par) || 4), 0);
+            const isFront = startIdx === 0;
+            const rows = isCaptainsChoiceRound
+              ? filteredPairCards.map((pair) => ({
+                  id: pair.key,
+                  name: pair.label,
+                  color: pair.team?.color || '#0B3D2E',
+                  scores: nineHoles.map((h) => getPairHoleGross(pair.playerIds, h.number)),
+                  stats: getPairRoundStats(pair)
+                }))
+              : filteredScorecardPlayers.map((rp) => {
+                  const team = (activeEvent.teams || []).find((t) => t.id === rp.teamId);
+                  return {
+                    id: rp.playerId,
+                    name: rp.name,
+                    color: team?.color || '#0B3D2E',
+                    scores: nineHoles.map((h) =>
+                      getHoleScoreFromMap(
+                        effectiveScoresMap,
+                        activeEvent.id,
+                        activeRound.id,
+                        rp.playerId,
+                        h.number
+                      )
+                    ),
+                    stats: calculatePlayerRoundStats(
+                      rp,
+                      activeEvent.id,
+                      activeRound,
+                      activeCourse,
+                      effectiveScoresMap,
+                      useCourseHandicap
+                    )
+                  };
+                });
+
+            return (
+              <div
+                key={startIdx}
+                className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden"
+              >
+                <div className="px-3.5 py-2 bg-stone-50 border-b border-stone-200 flex items-center justify-between text-xs font-bold text-stone-700">
+                  <span>{isFront ? 'Front 9 (Holes 1–9)' : 'Back 9 (Holes 10–18)'}</span>
+                  <span className="text-stone-500">Par {ninePar}</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-center text-xs border-collapse">
+                    <thead>
+                      <tr className={`${theme.headerBg} text-white`}>
+                        <th className="py-2 px-2.5 text-left min-w-[105px] sticky left-0 z-10 bg-inherit">
+                          {isCaptainsChoiceRound ? 'Pair' : 'Golfer'}
+                        </th>
+                        {nineHoles.map((h, i) => (
+                          <th key={h.number} className="py-1.5 px-1 min-w-[34px]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveHoleIdx(startIdx + i);
+                                setViewMode('hole');
+                              }}
+                              className="w-full hover:underline"
+                            >
+                              {h.number}
+                            </button>
+                          </th>
+                        ))}
+                        <th className="py-1.5 px-2 bg-black/20 min-w-[40px]">
+                          {isFront ? 'OUT' : 'IN'}
+                        </th>
+                        {!isFront && (
+                          <th className="py-1.5 px-2 bg-black/30 min-w-[44px]">TOT</th>
+                        )}
+                      </tr>
+                      <tr className="bg-stone-100 text-stone-600 text-[10px] border-b border-stone-200">
+                        <td className="py-1 px-2.5 text-left font-bold sticky left-0 bg-stone-100">
+                          Par
+                        </td>
+                        {nineHoles.map((h) => (
+                          <td key={h.number} className="py-1 px-1 font-semibold">
+                            {h.par}
+                          </td>
+                        ))}
+                        <td className="py-1 px-2 font-bold text-stone-800">{ninePar}</td>
+                        {!isFront && (
+                          <td className="py-1 px-2 font-bold text-stone-800">
+                            {activeCourse?.parTotal || 72}
+                          </td>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {rows.map((row) => {
+                        const nineSum = row.scores.reduce((s, v) => s + (v || 0), 0);
+                        const hasAny = row.scores.some((v) => v !== null);
+                        return (
+                          <tr key={row.id} className="hover:bg-stone-50/70">
+                            <td className="py-2 px-2.5 text-left font-bold text-stone-900 sticky left-0 bg-white border-r border-stone-100">
+                              <div className="flex items-center gap-1.5 max-w-[115px]">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: row.color }}
+                                />
+                                <span className="truncate">{row.name}</span>
+                              </div>
+                            </td>
+                            {nineHoles.map((h, i) => {
+                              const g = row.scores[i];
+                              return (
+                                <td
+                                  key={h.number}
+                                  className={`py-1.5 px-0.5 ${
+                                    g === null ? 'bg-amber-50/40' : ''
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveHoleIdx(startIdx + i);
+                                      setViewMode('hole');
+                                    }}
+                                    className="w-full flex items-center justify-center rounded hover:bg-stone-100 py-0.5"
+                                    title={`Edit Hole ${h.number}`}
+                                  >
+                                    <ScoreBadge score={g} par={h.par} size="sm" />
+                                  </button>
+                                </td>
+                              );
+                            })}
+                            <td className="py-2 px-2 font-extrabold text-stone-800 bg-stone-50 tabular-nums">
+                              {hasAny ? nineSum : '–'}
+                            </td>
+                            {!isFront && (
+                              <td className="py-2 px-2 font-extrabold text-[#0B3D2E] bg-emerald-50/50 tabular-nums">
+                                {row.stats.grossTotal || '–'}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <>
       {/* 18-Hole Quick-Jump Strip */}
       <div className="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-xs">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -570,8 +818,12 @@ export default function ScorecardTab({
         </div>
       </div>
 
-      {/* Active Hole Hero Banner */}
-      <div className={`${theme.headerBg} text-white rounded-2xl p-4 shadow-md border ${theme.headerBorder} flex items-center justify-between`}>
+      {/* Active Hole Hero Banner (Swipe Left/Right to change holes) */}
+      <div
+        onTouchStart={handleBannerTouchStart}
+        onTouchEnd={handleBannerTouchEnd}
+        className={`${theme.headerBg} text-white rounded-2xl p-4 shadow-md border ${theme.headerBorder} flex items-center justify-between select-none touch-pan-y`}
+      >
         <button
           onClick={() => setActiveHoleIdx((i) => Math.max(0, i - 1))}
           disabled={activeHoleIdx === 0}
@@ -807,8 +1059,9 @@ export default function ScorecardTab({
               return (
                 <div
                   key={pair.key}
-                  className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
+                  className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-2.5"
                 >
+                  <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
@@ -897,6 +1150,34 @@ export default function ScorecardTab({
                       </button>
                     )}
                   </div>
+                  </div>
+
+                  {canEditScores && (
+                    <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mr-1">
+                        Quick:
+                      </span>
+                      {quickScoreOptions.map((val) => {
+                        const isSelected = gross === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => handlePairScoreChange(pair, activeHoleIdx, 0, val)}
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-extrabold transition-all active:scale-95 ${
+                              isSelected
+                                ? `${theme.headerBg} text-white shadow-xs`
+                                : val === activeHole.par
+                                ? 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-stone-50 text-stone-700 border border-stone-200 hover:bg-stone-100'
+                            }`}
+                          >
+                            {val}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -935,8 +1216,9 @@ export default function ScorecardTab({
             return (
               <div
                 key={rp.playerId}
-                className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
+                className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-2.5"
               >
+                <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     {team && (
@@ -1027,10 +1309,92 @@ export default function ScorecardTab({
                     </button>
                   )}
                 </div>
+                </div>
+
+                {canEditScores && (
+                  <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mr-1">
+                      Quick:
+                    </span>
+                    {quickScoreOptions.map((val) => {
+                      const isSelected = gross === val;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => handleScoreChange(rp, activeHoleIdx, 0, val)}
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-extrabold transition-all active:scale-95 ${
+                            isSelected
+                              ? `${theme.headerBg} text-white shadow-xs`
+                              : val === activeHole.par
+                              ? 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-stone-50 text-stone-700 border border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          {val}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
+      )}
+
+      {/* Bottom Hole Navigation Bar (Highlights in Green/Gold once hole is complete) */}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveHoleIdx((i) => Math.max(0, i - 1));
+            if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          disabled={activeHoleIdx === 0}
+          className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-35 disabled:cursor-not-allowed transition-all"
+        >
+          <ChevronLeft className="w-4 h-4" />
+          Prev Hole
+        </button>
+
+        {activeHoleIdx < 17 ? (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveHoleIdx((i) => Math.min(17, i + 1));
+              if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-extrabold transition-all active:scale-[0.99] ${
+              isCurrentHoleComplete
+                ? `${theme.headerBg} text-white shadow-md ring-2 ring-[#C8A24A]`
+                : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-50'
+            }`}
+          >
+            <span>
+              {isCurrentHoleComplete ? 'Hole Complete · ' : ''}Next Hole ({activeHole.number + 1})
+            </span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('fullCard');
+              if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-extrabold transition-all ${
+              isCurrentHoleComplete
+                ? `${theme.headerBg} text-white shadow-md ring-2 ring-[#C8A24A]`
+                : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-50'
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4" />
+            Review Full 18-Hole Card
+          </button>
+        )}
+      </div>
+        </>
       )}
     </div>
   );
