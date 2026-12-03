@@ -14,6 +14,7 @@ export default function AppModals({
   activeEvent,
   activeRound,
   activeCourse,
+  courses = [],
   effectiveScoresMap,
   playingAsPlayer,
   showPlayingAsModal,
@@ -404,6 +405,7 @@ export default function AppModals({
           event={activeEvent}
           round={activeRound}
           course={activeCourse}
+          courses={courses}
           scoresMap={effectiveScoresMap}
           team={(activeEvent.teams || []).find((t) => t.id === modalRosterPlayer.teamId)}
           theme={theme}

@@ -1,7 +1,7 @@
 // src/golfUtils.jsx
 // Shared golf scoring/handicap math (including USGA Course Handicap), formatting helpers, badges, and 18-hole scorecard modal.
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Flame, Snowflake, Flag, X } from 'lucide-react';
 import { calculateCourseHandicap } from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
@@ -252,13 +252,77 @@ export function EventTypeBadge({ type }) {
   );
 }
 
-export function PlayerScorecardModal({ rosterPlayer, event, round, course, scoresMap, team, theme, onClose }) {
+function resolveModalRoundCourse(roundsList, roundObj, coursesList, fallbackCourse) {
+  if (!roundObj) return fallbackCourse;
+  const rawCourse = (coursesList || []).find((c) => c.id === roundObj.courseId) || fallbackCourse;
+  if (!rawCourse) return fallbackCourse;
+  const teeBoxes = Array.isArray(rawCourse.teeBoxes) ? rawCourse.teeBoxes : [];
+  const selectedTee = teeBoxes.find((t) => t.id === roundObj.teeId) || teeBoxes[0] || null;
+  if (!selectedTee) {
+    const holes = rawCourse.holes || DEFAULT_PAR72_HOLES;
+    const parTotal =
+      Number(rawCourse.parTotal) || holes.reduce((s, h) => s + (Number(h?.par) || 4), 0);
+    return { ...rawCourse, parTotal, holes };
+  }
+  const baseHoles =
+    selectedTee.usesWomensCard && Array.isArray(rawCourse.womensHoles) && rawCourse.womensHoles.length === 18
+      ? rawCourse.womensHoles
+      : rawCourse.holes || DEFAULT_PAR72_HOLES;
+  const holeYardages = selectedTee.holeYardages || [];
+  const resolvedHoles = baseHoles.map((h, idx) => ({
+    ...h,
+    yardage: Number(holeYardages[idx]) > 0 ? Number(holeYardages[idx]) : h.yardage ?? null
+  }));
+  const parTotal = resolvedHoles.reduce((s, h) => s + (Number(h?.par) || 4), 0);
+  return {
+    ...rawCourse,
+    tees: selectedTee.label || selectedTee.name || rawCourse.tees,
+    rating: selectedTee.rating ?? rawCourse.rating ?? '',
+    slope: selectedTee.slope ?? rawCourse.slope ?? '',
+    parTotal,
+    holes: resolvedHoles
+  };
+}
+
+export function PlayerScorecardModal({
+  rosterPlayer,
+  event,
+  round,
+  course,
+  courses = [],
+  scoresMap,
+  team,
+  theme,
+  onClose
+}) {
+  const eventRounds = Array.isArray(event?.rounds) ? event.rounds : [];
+  const [selectedRoundId, setSelectedRoundId] = useState(round?.id || eventRounds[0]?.id || null);
+
+  useEffect(() => {
+    setSelectedRoundId(round?.id || eventRounds[0]?.id || null);
+  }, [round?.id, rosterPlayer?.playerId]);
+
   if (!rosterPlayer || !round) return null;
-  const holes = course?.holes || DEFAULT_PAR72_HOLES;
+
+  const activeModalRound =
+    eventRounds.find((r) => r.id === selectedRoundId) || round;
+  const activeModalCourse =
+    activeModalRound.id === round.id && course
+      ? course
+      : resolveModalRoundCourse(eventRounds, activeModalRound, courses, course);
+
+  const holes = activeModalCourse?.holes || DEFAULT_PAR72_HOLES;
   const useCourseHcp = event?.useCourseHandicap !== false;
-  const stats = calculatePlayerRoundStats(rosterPlayer, event.id, round, course, scoresMap, useCourseHcp);
+  const stats = calculatePlayerRoundStats(
+    rosterPlayer,
+    event.id,
+    activeModalRound,
+    activeModalCourse,
+    scoresMap,
+    useCourseHcp
+  );
   const courseHcp = stats.courseHandicap;
-  const hasRatingSlope = Number(course?.slope) > 0;
+  const hasRatingSlope = Number(activeModalCourse?.slope) > 0;
 
   const renderNine = (startIdx, title) => {
     const slice = holes.slice(startIdx, startIdx + 9);
@@ -369,8 +433,8 @@ export function PlayerScorecardModal({ rosterPlayer, event, round, course, score
               </span>
             </div>
             <p className="text-xs text-white/75 mt-0.5">
-              {round.name} • {course?.name || 'Course'}
-              {course?.tees ? ` · ${course.tees}` : ''}
+              {activeModalRound.name} • {activeModalCourse?.name || 'Course'}
+              {activeModalCourse?.tees ? ` · ${activeModalCourse.tees}` : ''}
               {team ? ` • ${team.name}` : ''}
             </p>
           </div>
@@ -382,6 +446,29 @@ export function PlayerScorecardModal({ rosterPlayer, event, round, course, score
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {eventRounds.length > 1 && (
+          <div className="px-5 py-2 bg-stone-50 border-b border-stone-200 flex items-center gap-1.5 overflow-x-auto">
+            {eventRounds.map((r, idx) => {
+              const isSel = r.id === activeModalRound.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setSelectedRoundId(r.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                    isSel
+                      ? `${theme.headerBg} text-white shadow-xs`
+                      : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-100'
+                  }`}
+                >
+                  {r.name || `R${idx + 1}`}
+                  {r.status === 'live' ? ' · LIVE' : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="grid grid-cols-4 gap-2 px-5 py-3 bg-stone-100 border-b border-stone-200 text-center">
           <div>

@@ -3,7 +3,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Crown, Trophy } from 'lucide-react';
-import { summarizeEventChampionships } from './formats';
+import { getFormatById, summarizeEventChampionships, summarizeRound } from './formats';
 
 function formatPts(val) {
   const num = Number(val) || 0;
@@ -30,6 +30,7 @@ export default function ChampionshipBoard({
   activeRoundName = '',
   courseByRoundId = {},
   useCourseHandicap = true,
+  activeRoundId = null,
 }) {
   const [teamMode, setTeamMode] = useState(defaultTeamScoringMode); // 'match_points' | 'field_net'
   const [indViewMode, setIndViewMode] = useState('net'); // 'net' | 'gross'
@@ -155,6 +156,84 @@ export default function ChampionshipBoard({
     });
     return map;
   }, [effectiveTeams]);
+
+  const playersById = useMemo(() => {
+    const map = {};
+    players.forEach((p) => {
+      if (p?.id) map[p.id] = p;
+    });
+    return map;
+  }, [players]);
+
+  const liveMatchesSummary = useMemo(() => {
+    if (!Array.isArray(rounds) || rounds.length === 0) return null;
+    const targetRound =
+      rounds.find((r) => r.status === 'live') ||
+      rounds.find((r) => r.id === activeRoundId) ||
+      rounds[0];
+    if (!targetRound || !Array.isArray(targetRound.groups) || targetRound.groups.length === 0) {
+      return null;
+    }
+    const rId = targetRound.id;
+    const roundCourse = courseByRoundId[rId] || null;
+    const holes = holesByRoundId[rId] || roundCourse?.holes || fallbackHoles;
+    const fmt = getFormatById(targetRound.format);
+    const sum = summarizeRound(targetRound, {
+      playersById,
+      scoresByPlayerId: scoresByRoundId[rId] || {},
+      holes,
+      course: roundCourse,
+      useNet: targetRound.useNet !== false,
+      useCourseHandicap,
+    });
+
+    const matches = [];
+    (sum.groups || []).forEach((grp, gIdx) => {
+      (grp.evaluatedMatches || []).forEach((res, mIdx) => {
+        if ((res.sideA || []).length === 0 && (res.sideB || []).length === 0) return;
+        const tA = (res.sideATeamId && teamById[res.sideATeamId]) || effectiveTeams[0] || teamA;
+        const tB = (res.sideBTeamId && teamById[res.sideBTeamId]) || effectiveTeams[1] || teamB;
+        const sideANames = (res.sideA || [])
+          .map((pid) => (playersById[pid]?.name || 'TBD').split(' ')[0])
+          .join(' & ');
+        const sideBNames = (res.sideB || [])
+          .map((pid) => (playersById[pid]?.name || 'TBD').split(' ')[0])
+          .join(' & ');
+        const statusLabel = res.statusText
+          .replace(/^A /, `${tA.name} `)
+          .replace(/^B /, `${tB.name} `);
+        const badgeColor =
+          res.holesPlayed === 0
+            ? '#78716c'
+            : res.sideALead > 0
+            ? tA.color || '#065f46'
+            : res.sideALead < 0
+            ? tB.color || '#1e3a8a'
+            : '#b45309';
+
+        matches.push({
+          key: `${grp.id || gIdx}-${res.matchId || mIdx}`,
+          groupName: grp.name || `G${gIdx + 1}`,
+          sideANames: sideANames || tA.name,
+          sideBNames: sideBNames || tB.name,
+          tAColor: tA.color || '#065f46',
+          tBColor: tB.color || '#1e3a8a',
+          statusLabel,
+          badgeColor,
+          holesPlayed: res.holesPlayed,
+          isComplete: res.isComplete,
+        });
+      });
+    });
+
+    if (matches.length === 0) return null;
+    return {
+      roundName: targetRound.name || 'Round',
+      formatShort: fmt.shortLabel,
+      isLive: targetRound.status === 'live',
+      matches,
+    };
+  }, [rounds, activeRoundId, courseByRoundId, holesByRoundId, fallbackHoles, playersById, scoresByRoundId, useCourseHandicap, teamById, effectiveTeams, teamA, teamB]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -414,6 +493,65 @@ export default function ChampionshipBoard({
           </>
         )}
       </div>
+
+      {/* LIVE MATCHES STRIP */}
+      {liveMatchesSummary && (
+        <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white shadow-sm overflow-hidden">
+          <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-stone-900">
+                {liveMatchesSummary.roundName} Matches
+              </span>
+              <span className="text-stone-400">· {liveMatchesSummary.formatShort}</span>
+            </div>
+            {liveMatchesSummary.isLive && (
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                Live
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-stone-100">
+            {liveMatchesSummary.matches.map((m) => (
+              <div
+                key={m.key}
+                className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="text-[10px] font-bold text-stone-400 shrink-0">
+                      {m.groupName}
+                    </span>
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: m.tAColor }}
+                    />
+                    <span className="font-semibold text-stone-800 truncate">{m.sideANames}</span>
+                    <span className="text-stone-400 shrink-0">vs</span>
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: m.tBColor }}
+                    />
+                    <span className="font-semibold text-stone-800 truncate">{m.sideBNames}</span>
+                  </div>
+                  <div className="text-[10px] text-stone-400 mt-0.5">
+                    {m.holesPlayed === 0
+                      ? 'Not started'
+                      : m.isComplete
+                      ? 'Final'
+                      : `Thru ${m.holesPlayed}`}
+                  </div>
+                </div>
+                <span
+                  className="px-2 py-0.5 rounded-md text-[11px] font-extrabold text-white whitespace-nowrap shrink-0"
+                  style={{ backgroundColor: m.badgeColor }}
+                >
+                  {m.statusLabel}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

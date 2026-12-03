@@ -2194,6 +2194,7 @@ export default function App() {
               fallbackHoles={DEFAULT_PAR72_HOLES}
               onSelectPlayer={(playerId) => setModalPlayerId(playerId)}
               activeRoundName={activeRound.name}
+              activeRoundId={activeRound.id}
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl px-4 py-2.5 border border-stone-200 shadow-xs text-xs">
@@ -2428,6 +2429,7 @@ export default function App() {
         activeEvent={activeEvent}
         activeRound={activeRound}
         activeCourse={activeCourse}
+        courses={courses}
         effectiveScoresMap={effectiveScoresMap}
         playingAsPlayer={playingAsPlayer}
         showPlayingAsModal={showPlayingAsModal}
