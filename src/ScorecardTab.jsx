@@ -1,7 +1,7 @@
 // src/ScorecardTab.jsx
 // Mobile-first live score entry for both 4-player individual rounds and 2-pair Captain's Choice rounds.
 // Uses USGA Course Handicap (from tee box Rating & Slope), locks non-active rounds for players,
-// and syncs Group filter pills directly with the active round's Matches/Pairings.
+// includes dedicated Clear buttons for entered scores, and syncs Group filter pills with Matches/Pairings.
 
 import React from 'react';
 import {
@@ -13,7 +13,8 @@ import {
   Minus,
   Plus,
   Radio,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import { calculateCourseHandicap, getStrokesForHole } from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
@@ -421,37 +422,47 @@ export default function ScorecardTab({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      disabled={!canEditScores}
-                      onClick={() => handlePairScoreChange(pair, activeHoleIdx, -1)}
-                      className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
-                      aria-label={`Decrease score for ${pair.label}`}
-                    >
-                      <Minus className="w-5 h-5 stroke-[2.5]" />
-                    </button>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2">
+                      <button
+                        disabled={!canEditScores}
+                        onClick={() => handlePairScoreChange(pair, activeHoleIdx, -1)}
+                        className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
+                        aria-label={`Decrease score for ${pair.label}`}
+                      >
+                        <Minus className="w-5 h-5 stroke-[2.5]" />
+                      </button>
 
-                    <button
-                      disabled={!canEditScores}
-                      onClick={() =>
-                        gross !== null
-                          ? handleClearPairHoleScore(pair, activeHoleIdx)
-                          : handlePairScoreChange(pair, activeHoleIdx, 0)
-                      }
-                      title={!canEditScores ? 'Round locked' : gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
-                      className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:cursor-default"
-                    >
-                      <ScoreBadge score={gross} par={activeHole.par} size="lg" />
-                    </button>
+                      <button
+                        disabled={!canEditScores || gross !== null}
+                        onClick={() => handlePairScoreChange(pair, activeHoleIdx, 0)}
+                        title={!canEditScores ? 'Round locked' : gross === null ? 'Tap to set Par' : undefined}
+                        className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:hover:bg-transparent disabled:cursor-default"
+                      >
+                        <ScoreBadge score={gross} par={activeHole.par} size="lg" />
+                      </button>
 
-                    <button
-                      disabled={!canEditScores}
-                      onClick={() => handlePairScoreChange(pair, activeHoleIdx, 1)}
-                      className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
-                      aria-label={`Increase score for ${pair.label}`}
-                    >
-                      <Plus className="w-5 h-5 stroke-[2.5]" />
-                    </button>
+                      <button
+                        disabled={!canEditScores}
+                        onClick={() => handlePairScoreChange(pair, activeHoleIdx, 1)}
+                        className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
+                        aria-label={`Increase score for ${pair.label}`}
+                      >
+                        <Plus className="w-5 h-5 stroke-[2.5]" />
+                      </button>
+                    </div>
+
+                    {canEditScores && gross !== null && (
+                      <button
+                        type="button"
+                        onClick={() => handleClearPairHoleScore(pair, activeHoleIdx)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors"
+                        aria-label={`Clear score for ${pair.label}`}
+                      >
+                        <X className="w-3 h-3" />
+                        Clear
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -541,37 +552,47 @@ export default function ScorecardTab({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    disabled={!canEditScores}
-                    onClick={() => handleScoreChange(rp, activeHoleIdx, -1)}
-                    className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
-                    aria-label={`Decrease score for ${rp.name}`}
-                  >
-                    <Minus className="w-5 h-5 stroke-[2.5]" />
-                  </button>
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <button
+                      disabled={!canEditScores}
+                      onClick={() => handleScoreChange(rp, activeHoleIdx, -1)}
+                      className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
+                      aria-label={`Decrease score for ${rp.name}`}
+                    >
+                      <Minus className="w-5 h-5 stroke-[2.5]" />
+                    </button>
 
-                  <button
-                    disabled={!canEditScores}
-                    onClick={() =>
-                      gross !== null
-                        ? handleClearHoleScore(rp, activeHoleIdx)
-                        : handleScoreChange(rp, activeHoleIdx, 0)
-                    }
-                    title={!canEditScores ? 'Round locked' : gross !== null ? 'Tap to clear score' : 'Tap to set Par'}
-                    className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:cursor-default"
-                  >
-                    <ScoreBadge score={gross} par={activeHole.par} size="lg" />
-                  </button>
+                    <button
+                      disabled={!canEditScores || gross !== null}
+                      onClick={() => handleScoreChange(rp, activeHoleIdx, 0)}
+                      title={!canEditScores ? 'Round locked' : gross === null ? 'Tap to set Par' : undefined}
+                      className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:hover:bg-transparent disabled:cursor-default"
+                    >
+                      <ScoreBadge score={gross} par={activeHole.par} size="lg" />
+                    </button>
 
-                  <button
-                    disabled={!canEditScores}
-                    onClick={() => handleScoreChange(rp, activeHoleIdx, 1)}
-                    className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
-                    aria-label={`Increase score for ${rp.name}`}
-                  >
-                    <Plus className="w-5 h-5 stroke-[2.5]" />
-                  </button>
+                    <button
+                      disabled={!canEditScores}
+                      onClick={() => handleScoreChange(rp, activeHoleIdx, 1)}
+                      className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
+                      aria-label={`Increase score for ${rp.name}`}
+                    >
+                      <Plus className="w-5 h-5 stroke-[2.5]" />
+                    </button>
+                  </div>
+
+                  {canEditScores && gross !== null && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearHoleScore(rp, activeHoleIdx)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors"
+                      aria-label={`Clear score for ${rp.name}`}
+                    >
+                      <X className="w-3 h-3" />
+                      Clear
+                    </button>
+                  )}
                 </div>
               </div>
             );
