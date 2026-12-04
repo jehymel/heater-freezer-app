@@ -2233,22 +2233,6 @@ export default function App() {
 
       {/* MAIN CONTENT */}
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4">
-        {!isSpectator && !playingAsPlayer && !commissionerUnlocked && activeTab === 'scorecard' && (
-          <div className="mb-4 bg-white rounded-2xl p-3.5 border-2 border-[#C8A24A] shadow-xs flex items-center justify-between gap-3">
-            <div className="text-xs sm:text-sm">
-              <div className="font-bold text-stone-900">Select your player profile to score</div>
-              <div className="text-stone-500 text-xs">
-                Choose who you&apos;re playing as so you can enter scores for your group.
-              </div>
-            </div>
-            <button
-              onClick={() => setShowPlayingAsModal(true)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white shrink-0`}
-            >
-              Select Player
-            </button>
-          </div>
-        )}
 
         {/* TAB 1: BOARD */}
         {activeTab === 'leaderboard' && (
