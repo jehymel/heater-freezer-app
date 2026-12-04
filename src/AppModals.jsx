@@ -3,7 +3,7 @@
 // Create Event, Commissioner PIN, and Player Scorecard.
 
 import React from 'react';
-import { CheckCircle2, Copy, Eye, Lock, Share2, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Copy, ExternalLink, Eye, Lock, Share2, X } from 'lucide-react';
 import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 import MyGolfCard from './MyGolfCard';
@@ -252,11 +252,23 @@ export default function AppModals({
                 </div>
               </form>
 
-              {user && (
-                <div className="pt-2 border-t border-stone-200 text-[10px] text-stone-400 break-all">
-                  Connected Device User ID: <span className="font-mono text-stone-600">{user.uid}</span>
-                </div>
-              )}
+              <div className="pt-2 border-t border-stone-200 flex items-center justify-between gap-2 text-xs">
+                <a
+                  href="https://docs.google.com/document/d/1hOvCcMTw1vU1zVkI3zAlBiFs-7zaF1IFTriVoUev_cA/edit?usp=drivesdk&ouid=100864596513073299018"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-bold text-[#0B3D2E] hover:underline"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#C8A24A]" />
+                  <span>Player Guide</span>
+                  <ExternalLink className="w-3 h-3 opacity-75" />
+                </a>
+                {user && (
+                  <span className="text-[10px] text-stone-400 font-mono truncate max-w-[170px]" title={user.uid}>
+                    {user.uid}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </div>
