@@ -419,7 +419,12 @@ export default function ClubStats({
           otherTitles: [...r.otherTitles].sort((a, b) => Number(b.year) - Number(a.year))
         };
       })
-      .filter((r) => canManage || r.totalMatches > 0 || r.totalTitles > 0 || r.eventsCount > 0);
+      .filter((r) => {
+        if (seriesFilter === 'heater') {
+          return r.totalMatches > 0;
+        }
+        return canManage || r.totalMatches > 0 || r.totalTitles > 0 || r.eventsCount > 0;
+      });
 
     list.sort((a, b) => {
       if (sortBy === 'points') {
