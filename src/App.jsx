@@ -44,6 +44,7 @@ import SetupTab from './SetupTab';
 import HistoryTab from './HistoryTab';
 import AppModals from './AppModals';
 import MyGolfCard from './MyGolfCard';
+import SpectatorMessageBoard from './SpectatorMessageBoard';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
   calculateCourseHandicap,
@@ -139,6 +140,7 @@ export default function App() {
   const [events, setEvents] = useState([]);
   const [scoresMap, setScoresMap] = useState({});
   const [activities, setActivities] = useState([]);
+  const [spectatorMessages, setSpectatorMessages] = useState([]);
   const [userPrefs, setUserPrefs] = useState({
     playingAsByEvent: {},
     lastEventId: null,
@@ -337,6 +339,18 @@ export default function App() {
       (err) => console.error('Activity listener error:', err)
     );
 
+    const unsubMessages = onSnapshot(
+      publicCol('golf_messages'),
+      (snap) => {
+        setSpectatorMessages(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        );
+      },
+      (err) => console.error('Messages listener error:', err)
+    );
+
     const unsubPrefs = onSnapshot(
       userPrefDoc(user.uid),
       (snap) => {
@@ -353,6 +367,7 @@ export default function App() {
       unsubEvents();
       unsubScores();
       unsubActivity();
+      unsubMessages();
       unsubPrefs();
     };
   }, [user]);
@@ -616,11 +631,6 @@ export default function App() {
       });
     } catch (err) {
       console.error('Score update failed:', err);
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        if (copy[docId]) delete copy[docId][holeKey];
-        return copy;
-      });
       if (typeof navigator === 'undefined' || navigator.onLine) {
         showToast('Sync error — retrying...', 'error');
       }
@@ -661,11 +671,6 @@ export default function App() {
       });
     } catch (err) {
       console.error('Clear score error:', err);
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        if (copy[docId]) delete copy[docId][holeKey];
-        return copy;
-      });
     }
   };
 
@@ -707,28 +712,6 @@ export default function App() {
     });
 
     if (count > 0) {
-      const filledDocs = [];
-      playersToFill.forEach((rp) => {
-        const existing = getHoleScoreFromMap(
-          effectiveScoresMap,
-          activeEvent.id,
-          activeRound.id,
-          rp.playerId,
-          hole.number
-        );
-        if (existing === null) {
-          filledDocs.push(`${activeEvent.id}__${activeRound.id}__${rp.playerId}`);
-        }
-      });
-
-      setOptimisticScores((prev) => {
-        const next = { ...prev };
-        filledDocs.forEach((dId) => {
-          next[dId] = { ...(next[dId] || {}), [holeKey]: hole.par };
-        });
-        return next;
-      });
-
       showToast(
         isOnline
           ? `Set ${count} blank score${count > 1 ? 's' : ''} to Par (${hole.par})`
@@ -736,22 +719,8 @@ export default function App() {
       );
       try {
         await batch.commit();
-        setOptimisticScores((prev) => {
-          const copy = { ...prev };
-          filledDocs.forEach((dId) => {
-            if (copy[dId]) delete copy[dId][holeKey];
-          });
-          return copy;
-        });
       } catch (err) {
         console.error('Fill pars error:', err);
-        setOptimisticScores((prev) => {
-          const copy = { ...prev };
-          filledDocs.forEach((dId) => {
-            if (copy[dId]) delete copy[dId][holeKey];
-          });
-          return copy;
-        });
       }
     }
   };
@@ -1417,6 +1386,39 @@ export default function App() {
     }
   };
 
+  const handlePostSpectatorMessage = async ({ senderName, body, roundId, roundName }) => {
+    if (!user || !activeEvent || !body?.trim()) return false;
+    const id = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      await setDoc(publicDoc('golf_messages', id), {
+        eventId: activeEvent.id,
+        roundId: roundId || activeRound?.id || null,
+        roundName: roundName || activeRound?.name || '',
+        senderName: (senderName || 'Family / Spectator').trim().slice(0, 40),
+        body: body.trim().slice(0, 240),
+        authorUid: user.uid,
+        createdAt: Date.now()
+      });
+      showToast('Note posted to the board!');
+      return true;
+    } catch (err) {
+      console.error('Post spectator message error:', err);
+      showToast('Could not post note', 'error');
+      return false;
+    }
+  };
+
+  const handleDeleteSpectatorMessage = async (messageId) => {
+    if (!user || !messageId) return;
+    try {
+      await deleteDoc(publicDoc('golf_messages', messageId));
+      showToast('Note removed');
+    } catch (err) {
+      console.error('Delete spectator message error:', err);
+      showToast('Failed to remove note', 'error');
+    }
+  };
+
   const eventActivities = useMemo(() => {
     if (!activeEvent) return [];
     return activities.filter((a) => a.eventId === activeEvent.id).slice(0, 6);
@@ -1658,14 +1660,6 @@ export default function App() {
       });
     } catch (err) {
       console.error('Pair score update failed:', err);
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        pair.playerIds.forEach((pid) => {
-          const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-          if (copy[dId]) delete copy[dId][holeKey];
-        });
-        return copy;
-      });
       if (typeof navigator === 'undefined' || navigator.onLine) {
         showToast('Sync error — retrying...', 'error');
       }
@@ -1718,14 +1712,6 @@ export default function App() {
       });
     } catch (err) {
       console.error('Clear pair score error:', err);
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        pair.playerIds.forEach((pid) => {
-          const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-          if (copy[dId]) delete copy[dId][holeKey];
-        });
-        return copy;
-      });
     }
   };
 
@@ -1762,22 +1748,6 @@ export default function App() {
     });
 
     if (count > 0) {
-      const filledPairPids = [];
-      pairsToFill.forEach((pair) => {
-        if (getPairHoleGross(pair.playerIds, hole.number) === null) {
-          pair.playerIds.forEach((pid) => filledPairPids.push(pid));
-        }
-      });
-
-      setOptimisticScores((prev) => {
-        const next = { ...prev };
-        filledPairPids.forEach((pid) => {
-          const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-          next[dId] = { ...(next[dId] || {}), [holeKey]: hole.par };
-        });
-        return next;
-      });
-
       showToast(
         isOnline
           ? `Set ${count} blank pair${count > 1 ? 's' : ''} to Par (${hole.par})`
@@ -1785,24 +1755,8 @@ export default function App() {
       );
       try {
         await batch.commit();
-        setOptimisticScores((prev) => {
-          const copy = { ...prev };
-          filledPairPids.forEach((pid) => {
-            const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-            if (copy[dId]) delete copy[dId][holeKey];
-          });
-          return copy;
-        });
       } catch (err) {
         console.error('Fill pair pars error:', err);
-        setOptimisticScores((prev) => {
-          const copy = { ...prev };
-          filledPairPids.forEach((pid) => {
-            const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-            if (copy[dId]) delete copy[dId][holeKey];
-          });
-          return copy;
-        });
       }
     }
   };
@@ -1930,9 +1884,7 @@ export default function App() {
     );
   }
 
-  const holesForActiveCourse = activeCourse.holes || DEFAULT_PAR72_HOLES;
-  const safeActiveHoleIdx = Math.min(Math.max(0, activeHoleIdx), Math.max(0, holesForActiveCourse.length - 1));
-  const activeHole = holesForActiveCourse[safeActiveHoleIdx] || DEFAULT_PAR72_HOLES[0];
+  const activeHole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[activeHoleIdx] || DEFAULT_PAR72_HOLES[0];
   const modalRosterPlayer = (activeEvent.roster || []).find((p) => p.playerId === modalPlayerId);
 
   const navTabs = [
@@ -2328,6 +2280,17 @@ export default function App() {
               </button>
             </div>
 
+            <SpectatorMessageBoard
+              theme={theme}
+              messages={spectatorMessages}
+              activeEvent={activeEvent}
+              activeRound={activeRound}
+              isSpectator={isSpectator}
+              canDelete={!isSpectator && commissionerUnlocked}
+              onPostMessage={handlePostSpectatorMessage}
+              onDeleteMessage={handleDeleteSpectatorMessage}
+            />
+
             {eventActivities.length > 1 && (
               <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs">
                 <div className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-2.5 flex items-center gap-1.5">
@@ -2405,7 +2368,7 @@ export default function App() {
             activeRound={activeRound}
             activeCourse={activeCourse}
             activeHole={activeHole}
-            activeHoleIdx={safeActiveHoleIdx}
+            activeHoleIdx={activeHoleIdx}
             setActiveHoleIdx={setActiveHoleIdx}
             playingAsPlayer={playingAsPlayer}
             isCaptainsChoiceRound={isCaptainsChoiceRound}
