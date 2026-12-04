@@ -492,6 +492,100 @@ export default function App() {
     return (activeEvent.roster || []).find((p) => p.playerId === playingAsPlayerId) || null;
   }, [activeEvent, playingAsPlayerId]);
 
+  const playingAsGroupPlayerIds = useMemo(() => {
+    if (!playingAsPlayer || !activeEvent) return null;
+    const pid = playingAsPlayer.playerId;
+    const roundGroups = Array.isArray(activeRound?.groups) ? activeRound.groups : [];
+
+    if (roundGroups.length > 0) {
+      const matchedIds = new Set();
+      let foundInGroup = false;
+      roundGroups.forEach((g) => {
+        const gIds = [];
+        (g.matches || []).forEach((m) => {
+          [...(m.sideA || []), ...(m.sideB || [])].forEach((id) => {
+            if (id && !gIds.includes(id)) gIds.push(id);
+          });
+        });
+        if (gIds.includes(pid)) {
+          foundInGroup = true;
+          gIds.forEach((id) => matchedIds.add(id));
+        }
+      });
+      if (foundInGroup) return matchedIds;
+    }
+
+    const myGroupNum = playingAsPlayer.group || 1;
+    return new Set(
+      (activeEvent.roster || [])
+        .filter((rp) => (rp.group || 1) === myGroupNum)
+        .map((rp) => rp.playerId)
+    );
+  }, [playingAsPlayer, activeEvent, activeRound]);
+
+  const canEditPlayerScore = (rosterPlayer) => {
+    if (!canEditActiveRoundScores) {
+      return {
+        allowed: false,
+        reason: 'This round is locked. Switch to the Active (LIVE) round to enter scores.',
+        openPicker: false
+      };
+    }
+    if (commissionerUnlocked) {
+      return { allowed: true, reason: '', openPicker: false };
+    }
+    if (!playingAsPlayer) {
+      return {
+        allowed: false,
+        reason: 'Select your player profile before editing scores.',
+        openPicker: true
+      };
+    }
+    if (
+      rosterPlayer?.playerId !== playingAsPlayer.playerId &&
+      (!playingAsGroupPlayerIds || !playingAsGroupPlayerIds.has(rosterPlayer?.playerId))
+    ) {
+      return {
+        allowed: false,
+        reason: `You can only edit scores for golfers in your group (${playingAsPlayer.name}).`,
+        openPicker: false
+      };
+    }
+    return { allowed: true, reason: '', openPicker: false };
+  };
+
+  const canEditPairScore = (pair) => {
+    if (!canEditActiveRoundScores) {
+      return {
+        allowed: false,
+        reason: 'This round is locked. Switch to the Active (LIVE) round to enter scores.',
+        openPicker: false
+      };
+    }
+    if (commissionerUnlocked) {
+      return { allowed: true, reason: '', openPicker: false };
+    }
+    if (!playingAsPlayer) {
+      return {
+        allowed: false,
+        reason: 'Select your player profile before editing scores.',
+        openPicker: true
+      };
+    }
+    const pairIds = pair?.playerIds || [];
+    const inGroup =
+      pairIds.includes(playingAsPlayer.playerId) ||
+      (playingAsGroupPlayerIds && pairIds.some((id) => playingAsGroupPlayerIds.has(id)));
+    if (!inGroup) {
+      return {
+        allowed: false,
+        reason: `You can only edit scores for pairs in your group (${playingAsPlayer.name}).`,
+        openPicker: false
+      };
+    }
+    return { allowed: true, reason: '', openPicker: false };
+  };
+
   // ============================================================================
   // FIRESTORE MUTATION HANDLERS
   // ============================================================================
@@ -559,8 +653,10 @@ export default function App() {
   };
 
   const handleScoreChange = async (rosterPlayer, holeIdx, delta, explicitScore = null) => {
-    if (!canEditActiveRoundScores) {
-      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+    const check = canEditPlayerScore(rosterPlayer);
+    if (!check.allowed) {
+      showToast(check.reason, 'error');
+      if (check.openPicker) setShowPlayingAsModal(true);
       return;
     }
     if (!user || !activeEvent || !activeRound) return;
@@ -638,8 +734,10 @@ export default function App() {
   };
 
   const handleClearHoleScore = async (rosterPlayer, holeIdx) => {
-    if (!canEditActiveRoundScores) {
-      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+    const check = canEditPlayerScore(rosterPlayer);
+    if (!check.allowed) {
+      showToast(check.reason, 'error');
+      if (check.openPicker) setShowPlayingAsModal(true);
       return;
     }
     if (!user || !activeEvent || !activeRound) return;
@@ -679,13 +777,23 @@ export default function App() {
       showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
       return;
     }
+    if (!commissionerUnlocked && !playingAsPlayer) {
+      showToast('Select your player profile before editing scores.', 'error');
+      setShowPlayingAsModal(true);
+      return;
+    }
+    const editablePlayers = (playersToFill || []).filter((rp) => canEditPlayerScore(rp).allowed);
+    if (editablePlayers.length === 0) {
+      showToast('You can only fill scores for golfers in your group.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
     const batch = writeBatch(db);
     let count = 0;
 
-    playersToFill.forEach((rp) => {
+    editablePlayers.forEach((rp) => {
       const existing = getHoleScoreFromMap(
         effectiveScoresMap,
         activeEvent.id,
@@ -1585,8 +1693,10 @@ export default function App() {
   };
 
   const handlePairScoreChange = async (pair, holeIdx, delta, explicitScore = null) => {
-    if (!canEditActiveRoundScores) {
-      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+    const check = canEditPairScore(pair);
+    if (!check.allowed) {
+      showToast(check.reason, 'error');
+      if (check.openPicker) setShowPlayingAsModal(true);
       return;
     }
     if (!user || !activeEvent || !activeRound || !pair?.playerIds?.length) return;
@@ -1667,8 +1777,10 @@ export default function App() {
   };
 
   const handleClearPairHoleScore = async (pair, holeIdx) => {
-    if (!canEditActiveRoundScores) {
-      showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
+    const check = canEditPairScore(pair);
+    if (!check.allowed) {
+      showToast(check.reason, 'error');
+      if (check.openPicker) setShowPlayingAsModal(true);
       return;
     }
     if (!user || !activeEvent || !activeRound || !pair?.playerIds?.length) return;
@@ -1720,13 +1832,23 @@ export default function App() {
       showToast('This round is locked. Switch to the Active (LIVE) round to enter scores.', 'error');
       return;
     }
+    if (!commissionerUnlocked && !playingAsPlayer) {
+      showToast('Select your player profile before editing scores.', 'error');
+      setShowPlayingAsModal(true);
+      return;
+    }
+    const editablePairs = (pairsToFill || []).filter((pair) => canEditPairScore(pair).allowed);
+    if (editablePairs.length === 0) {
+      showToast('You can only fill scores for pairs in your group.', 'error');
+      return;
+    }
     if (!user || !activeEvent || !activeRound) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
     const batch = writeBatch(db);
     let count = 0;
 
-    pairsToFill.forEach((pair) => {
+    editablePairs.forEach((pair) => {
       if (getPairHoleGross(pair.playerIds, hole.number) === null) {
         pair.playerIds.forEach((pid) => {
           const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
@@ -2111,19 +2233,19 @@ export default function App() {
 
       {/* MAIN CONTENT */}
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4">
-        {!isSpectator && !playingAsPlayer && activeTab === 'scorecard' && (
-          <div className="mb-4 bg-white rounded-2xl p-3.5 border-2 border-[#C8A24A]/60 shadow-xs flex items-center justify-between gap-3">
+        {!isSpectator && !playingAsPlayer && !commissionerUnlocked && activeTab === 'scorecard' && (
+          <div className="mb-4 bg-white rounded-2xl p-3.5 border-2 border-[#C8A24A] shadow-xs flex items-center justify-between gap-3">
             <div className="text-xs sm:text-sm">
-              <div className="font-bold text-stone-900">Who&apos;s holding this phone?</div>
+              <div className="font-bold text-stone-900">Select your player profile to score</div>
               <div className="text-stone-500 text-xs">
-                Pick your name to auto-filter to your group for one-handed scoring.
+                Choose who you&apos;re playing as so you can enter scores for your group.
               </div>
             </div>
             <button
               onClick={() => setShowPlayingAsModal(true)}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white shrink-0`}
             >
-              Pick My Name
+              Select Player
             </button>
           </div>
         )}
@@ -2373,7 +2495,7 @@ export default function App() {
             playingAsPlayer={playingAsPlayer}
             isCaptainsChoiceRound={isCaptainsChoiceRound}
             selectedMatchGroup={selectedMatchGroup}
-            scorecardFilter={scorecardFilter}
+            scorecardFilter={playingAsPlayer && !commissionerUnlocked ? 'myGroup' : scorecardFilter}
             setScorecardFilter={setScorecardFilter}
             roundPairCards={roundPairCards}
             filteredPairCards={filteredPairCards}
@@ -2391,6 +2513,8 @@ export default function App() {
             setActiveTab={setActiveTab}
             canEditScores={canEditActiveRoundScores}
             commissionerUnlocked={commissionerUnlocked}
+            playingAsGroupPlayerIds={playingAsGroupPlayerIds}
+            onRequestPickPlayer={() => setShowPlayingAsModal(true)}
             useCourseHandicap={useCourseHandicap}
             liveRound={liveRound}
             onJumpToLiveRound={() => {

@@ -73,6 +73,8 @@ export default function ScorecardTab({
   setActiveTab,
   canEditScores = true,
   commissionerUnlocked = false,
+  playingAsGroupPlayerIds = null,
+  onRequestPickPlayer,
   useCourseHandicap = true,
   liveRound = null,
   onJumpToLiveRound,
@@ -165,6 +167,24 @@ export default function ScorecardTab({
   }, [scorecardFilter, selectedMatchGroup, activeRound?.groups, availableGroups, playingAsPlayer]);
 
   const isRoundLive = activeRound?.status === 'live';
+  const requiresPlayerProfile = !commissionerUnlocked && !playingAsPlayer;
+
+  const isPlayerEditable = (rp) => {
+    if (!canEditScores) return false;
+    if (commissionerUnlocked) return true;
+    if (!playingAsPlayer || !rp?.playerId) return false;
+    if (rp.playerId === playingAsPlayer.playerId) return true;
+    return Boolean(playingAsGroupPlayerIds && playingAsGroupPlayerIds.has(rp.playerId));
+  };
+
+  const isPairEditable = (pair) => {
+    if (!canEditScores) return false;
+    if (commissionerUnlocked) return true;
+    if (!playingAsPlayer) return false;
+    const pIds = pair?.playerIds || [];
+    if (pIds.includes(playingAsPlayer.playerId)) return true;
+    return Boolean(playingAsGroupPlayerIds && pIds.some((id) => playingAsGroupPlayerIds.has(id)));
+  };
   const hasRatingSlope = Number(activeCourse?.slope) > 0;
   const isHeadToHeadRound = HEAD_TO_HEAD_FORMATS.has(activeRound?.format);
 
@@ -445,6 +465,30 @@ export default function ScorecardTab({
 
   return (
     <div className="space-y-4">
+      {/* Profile Required Banner when not logged in as commissioner */}
+      {requiresPlayerProfile && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950">
+              <div className="font-bold">Player profile required to edit scores</div>
+              <div className="text-amber-800 mt-0.5">
+                Pick who you&apos;re playing as to unlock score entry for golfers in your group.
+              </div>
+            </div>
+          </div>
+          {typeof onRequestPickPlayer === 'function' && (
+            <button
+              type="button"
+              onClick={onRequestPickPlayer}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white shrink-0`}
+            >
+              Choose Profile
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Locked Round Banner (for players viewing Upcoming or Completed rounds) */}
       {!canEditScores && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
@@ -1015,7 +1059,7 @@ export default function ScorecardTab({
       {/* Quick Convenience Bar */}
       <div className="flex items-center justify-between px-1 gap-2">
         <button
-          disabled={!canEditScores}
+          disabled={!canEditScores || requiresPlayerProfile}
           onClick={() =>
             isCaptainsChoiceRound
               ? handleFillBlankPairPars(filteredPairCards, safeHoleIdx)
@@ -1070,6 +1114,7 @@ export default function ScorecardTab({
               const net = gross !== null ? gross - strokes : null;
               const stats = getPairRoundStats(pair);
               const term = getScoreTerm(gross, currentHole.par);
+              const pairCanEdit = isPairEditable(pair);
 
               return (
                 <div
@@ -1125,7 +1170,7 @@ export default function ScorecardTab({
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
                     <div className="flex items-center gap-2">
                       <button
-                        disabled={!canEditScores}
+                        disabled={!pairCanEdit}
                         onClick={() => handlePairScoreChange(pair, safeHoleIdx, -1)}
                         className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
                         aria-label={`Decrease score for ${pair.label}`}
@@ -1134,16 +1179,16 @@ export default function ScorecardTab({
                       </button>
 
                       <button
-                        disabled={!canEditScores || gross !== null}
+                        disabled={!pairCanEdit || gross !== null}
                         onClick={() => handlePairScoreChange(pair, safeHoleIdx, 0)}
-                        title={!canEditScores ? 'Round locked' : gross === null ? 'Tap to set Par' : undefined}
+                        title={!pairCanEdit ? 'Select your profile or group to edit' : gross === null ? 'Tap to set Par' : undefined}
                         className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:hover:bg-transparent disabled:cursor-default"
                       >
                         <ScoreBadge score={gross} par={currentHole.par} size="lg" />
                       </button>
 
                       <button
-                        disabled={!canEditScores}
+                        disabled={!pairCanEdit}
                         onClick={() => handlePairScoreChange(pair, safeHoleIdx, 1)}
                         className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
                         aria-label={`Increase score for ${pair.label}`}
@@ -1152,7 +1197,7 @@ export default function ScorecardTab({
                       </button>
                     </div>
 
-                    {canEditScores && gross !== null && (
+                    {pairCanEdit && gross !== null && (
                       <button
                         type="button"
                         onClick={() => handleClearPairHoleScore(pair, safeHoleIdx)}
@@ -1255,7 +1300,7 @@ export default function ScorecardTab({
                 <div className="flex flex-col items-end gap-1.5 shrink-0">
                   <div className="flex items-center gap-2">
                     <button
-                      disabled={!canEditScores}
+                      disabled={!playerCanEdit}
                       onClick={() => handleScoreChange(rp, safeHoleIdx, -1)}
                       className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
                       aria-label={`Decrease score for ${rp.name}`}
@@ -1264,16 +1309,16 @@ export default function ScorecardTab({
                     </button>
 
                     <button
-                      disabled={!canEditScores || gross !== null}
+                      disabled={!playerCanEdit || gross !== null}
                       onClick={() => handleScoreChange(rp, safeHoleIdx, 0)}
-                      title={!canEditScores ? 'Round locked' : gross === null ? 'Tap to set Par' : undefined}
+                      title={!playerCanEdit ? 'Select your profile or group to edit' : gross === null ? 'Tap to set Par' : undefined}
                       className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:hover:bg-transparent disabled:cursor-default"
                     >
                       <ScoreBadge score={gross} par={currentHole.par} size="lg" />
                     </button>
 
                     <button
-                      disabled={!canEditScores}
+                      disabled={!playerCanEdit}
                       onClick={() => handleScoreChange(rp, safeHoleIdx, 1)}
                       className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
                       aria-label={`Increase score for ${rp.name}`}
@@ -1282,7 +1327,7 @@ export default function ScorecardTab({
                     </button>
                   </div>
 
-                  {canEditScores && gross !== null && (
+                  {playerCanEdit && gross !== null && (
                     <button
                       type="button"
                       onClick={() => handleClearHoleScore(rp, safeHoleIdx)}
