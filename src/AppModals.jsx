@@ -6,11 +6,14 @@ import React from 'react';
 import { CheckCircle2, Copy, Eye, Lock, Share2, X } from 'lucide-react';
 import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
+import MyGolfCard from './MyGolfCard';
 
 export default function AppModals({
   theme,
   user,
   events,
+  allEvents = [],
+  masterPlayers = [],
   activeEvent,
   activeRound,
   activeCourse,
@@ -28,8 +31,6 @@ export default function AppModals({
   showShareModal,
   setShowShareModal,
   handleCopyGroupText,
-  playerInviteUrl = '',
-  handleCopyPlayerLink,
   spectatorUrl,
   handleCopySpectatorLink,
   joinCodeInput,
@@ -71,7 +72,23 @@ export default function AppModals({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 overflow-y-auto space-y-2">
+            <div className="p-4 overflow-y-auto space-y-3">
+              {playingAsPlayer && (
+                <MyGolfCard
+                  theme={theme}
+                  rosterPlayer={playingAsPlayer}
+                  activeEvent={activeEvent}
+                  activeRound={activeRound}
+                  activeCourse={activeCourse}
+                  events={allEvents.length > 0 ? allEvents : events}
+                  courses={courses}
+                  masterPlayers={masterPlayers}
+                  scoresMap={effectiveScoresMap}
+                  compact
+                />
+              )}
+
+              <div className="space-y-2">
               {activeEvent.roster.map((rp) => {
                 const selected = playingAsPlayer?.playerId === rp.playerId;
                 return (
@@ -100,6 +117,7 @@ export default function AppModals({
               >
                 Spectator / Show All Players
               </button>
+              </div>
             </div>
           </div>
         </div>
@@ -186,24 +204,12 @@ export default function AppModals({
                 <p className="text-xs text-stone-500 mt-1">
                   All golfers connected to this app sync live in real time.
                 </p>
-                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {playerInviteUrl && handleCopyPlayerLink && (
-                    <button
-                      type="button"
-                      onClick={handleCopyPlayerLink}
-                      className={`w-full py-2.5 px-3 rounded-xl ${theme.headerBg} text-white text-xs font-bold flex items-center justify-center gap-1.5`}
-                    >
-                      <Copy className="w-3.5 h-3.5 shrink-0" /> Copy Player Link
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleCopyGroupText}
-                    className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <Copy className="w-3.5 h-3.5 shrink-0" /> Copy Text Recap
-                  </button>
-                </div>
+                <button
+                  onClick={handleCopyGroupText}
+                  className={`mt-3 w-full py-2.5 rounded-xl ${theme.headerBg} text-white text-xs font-bold flex items-center justify-center gap-1.5`}
+                >
+                  <Copy className="w-3.5 h-3.5" /> Copy Standings &amp; Join Code
+                </button>
               </div>
 
               {spectatorUrl && (
