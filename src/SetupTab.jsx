@@ -1515,6 +1515,69 @@ export default function SetupTab({
                           </button>
                         </div>
 
+                        {teeBoxes.length > 0 && (
+                          <div className="rounded-xl bg-stone-50 border border-stone-200 p-2.5 space-y-2">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                              Tee Box Ratings &amp; Slopes
+                            </div>
+                            <div className="divide-y divide-stone-200/80">
+                              {teeBoxes.map((tb) => {
+                                const isSel = tb.id === activeTee?.id;
+                                return (
+                                  <div
+                                    key={tb.id}
+                                    className={`py-2 first:pt-0 last:pb-0 grid grid-cols-12 gap-2 items-center ${
+                                      isSel ? 'bg-emerald-50/50 -mx-1 px-1 rounded-lg' : ''
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSelectedTeeByCourseId((prev) => ({ ...prev, [c.id]: tb.id }))
+                                      }
+                                      className="col-span-5 text-left text-xs font-bold text-stone-900 truncate flex items-center gap-1.5"
+                                    >
+                                      <span
+                                        className={`w-2 h-2 rounded-full shrink-0 ${
+                                          isSel ? 'bg-emerald-700' : 'bg-stone-300'
+                                        }`}
+                                      />
+                                      <span className="truncate">{tb.name}</span>
+                                    </button>
+                                    <div className="col-span-3 flex items-center gap-1">
+                                      <span className="text-[10px] text-stone-400">Rtg</span>
+                                      <input
+                                        type="number"
+                                        step="0.1"
+                                        placeholder="71.4"
+                                        aria-label={`${tb.name} Course Rating`}
+                                        value={tb.rating ?? ''}
+                                        onChange={(e) =>
+                                          handleUpdateTeeBoxField(c, tb.id, 'rating', e.target.value)
+                                        }
+                                        className="w-full px-1.5 py-1 rounded border border-stone-300 bg-white text-xs font-semibold text-center"
+                                      />
+                                    </div>
+                                    <div className="col-span-4 flex items-center gap-1">
+                                      <span className="text-[10px] text-stone-400">Slp</span>
+                                      <input
+                                        type="number"
+                                        placeholder="128"
+                                        aria-label={`${tb.name} Slope Rating`}
+                                        value={tb.slope ?? ''}
+                                        onChange={(e) =>
+                                          handleUpdateTeeBoxField(c, tb.id, 'slope', e.target.value)
+                                        }
+                                        className="w-full px-1.5 py-1 rounded border border-stone-300 bg-white text-xs font-semibold text-center"
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between pt-1">
                           <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 cursor-pointer">
                             <input
