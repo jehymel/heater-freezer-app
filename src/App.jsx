@@ -2135,7 +2135,7 @@ export default function App() {
                 >
                   <UserCheck className={`w-3.5 h-3.5 ${theme.accentText}`} />
                   <span className="max-w-[115px] truncate">
-                    {playingAsPlayer ? playingAsPlayer.name.split(' ')[0] : 'Select Player'}
+                    {playingAsPlayer ? playingAsPlayer.name.split(' ')[0] : 'Choose Profile'}
                   </span>
                 </button>
 
