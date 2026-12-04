@@ -731,10 +731,7 @@ export default function ClubStats({
                         </button>
                       )}
                     </div>
-                    <div className="text-[10px] font-normal text-stone-400">
-                      {row.eventsCount} event{row.eventsCount === 1 ? '' : 's'}
-                      {row.hasManual && ' · incl. pre-app'}
-                    </div>
+
                   </td>
                   <td className="py-2.5 px-2.5 text-center font-mono font-bold text-stone-800 whitespace-nowrap">
                     {row.totalMatches > 0 ? (
