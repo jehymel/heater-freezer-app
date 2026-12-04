@@ -1224,6 +1224,7 @@ export default function ScorecardTab({
               rp.playerId,
               currentHole.number
             );
+            const playerCanEdit = isPlayerEditable(rp);
             const courseHcp = calculateCourseHandicap(
               rp.handicap,
               activeCourse,
