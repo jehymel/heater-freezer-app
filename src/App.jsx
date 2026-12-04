@@ -616,6 +616,11 @@ export default function App() {
       });
     } catch (err) {
       console.error('Score update failed:', err);
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        if (copy[docId]) delete copy[docId][holeKey];
+        return copy;
+      });
       if (typeof navigator === 'undefined' || navigator.onLine) {
         showToast('Sync error — retrying...', 'error');
       }
@@ -656,6 +661,11 @@ export default function App() {
       });
     } catch (err) {
       console.error('Clear score error:', err);
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        if (copy[docId]) delete copy[docId][holeKey];
+        return copy;
+      });
     }
   };
 
@@ -697,6 +707,28 @@ export default function App() {
     });
 
     if (count > 0) {
+      const filledDocs = [];
+      playersToFill.forEach((rp) => {
+        const existing = getHoleScoreFromMap(
+          effectiveScoresMap,
+          activeEvent.id,
+          activeRound.id,
+          rp.playerId,
+          hole.number
+        );
+        if (existing === null) {
+          filledDocs.push(`${activeEvent.id}__${activeRound.id}__${rp.playerId}`);
+        }
+      });
+
+      setOptimisticScores((prev) => {
+        const next = { ...prev };
+        filledDocs.forEach((dId) => {
+          next[dId] = { ...(next[dId] || {}), [holeKey]: hole.par };
+        });
+        return next;
+      });
+
       showToast(
         isOnline
           ? `Set ${count} blank score${count > 1 ? 's' : ''} to Par (${hole.par})`
@@ -704,8 +736,22 @@ export default function App() {
       );
       try {
         await batch.commit();
+        setOptimisticScores((prev) => {
+          const copy = { ...prev };
+          filledDocs.forEach((dId) => {
+            if (copy[dId]) delete copy[dId][holeKey];
+          });
+          return copy;
+        });
       } catch (err) {
         console.error('Fill pars error:', err);
+        setOptimisticScores((prev) => {
+          const copy = { ...prev };
+          filledDocs.forEach((dId) => {
+            if (copy[dId]) delete copy[dId][holeKey];
+          });
+          return copy;
+        });
       }
     }
   };
@@ -1612,6 +1658,14 @@ export default function App() {
       });
     } catch (err) {
       console.error('Pair score update failed:', err);
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        pair.playerIds.forEach((pid) => {
+          const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          if (copy[dId]) delete copy[dId][holeKey];
+        });
+        return copy;
+      });
       if (typeof navigator === 'undefined' || navigator.onLine) {
         showToast('Sync error — retrying...', 'error');
       }
@@ -1664,6 +1718,14 @@ export default function App() {
       });
     } catch (err) {
       console.error('Clear pair score error:', err);
+      setOptimisticScores((prev) => {
+        const copy = { ...prev };
+        pair.playerIds.forEach((pid) => {
+          const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          if (copy[dId]) delete copy[dId][holeKey];
+        });
+        return copy;
+      });
     }
   };
 
@@ -1700,6 +1762,22 @@ export default function App() {
     });
 
     if (count > 0) {
+      const filledPairPids = [];
+      pairsToFill.forEach((pair) => {
+        if (getPairHoleGross(pair.playerIds, hole.number) === null) {
+          pair.playerIds.forEach((pid) => filledPairPids.push(pid));
+        }
+      });
+
+      setOptimisticScores((prev) => {
+        const next = { ...prev };
+        filledPairPids.forEach((pid) => {
+          const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          next[dId] = { ...(next[dId] || {}), [holeKey]: hole.par };
+        });
+        return next;
+      });
+
       showToast(
         isOnline
           ? `Set ${count} blank pair${count > 1 ? 's' : ''} to Par (${hole.par})`
@@ -1707,8 +1785,24 @@ export default function App() {
       );
       try {
         await batch.commit();
+        setOptimisticScores((prev) => {
+          const copy = { ...prev };
+          filledPairPids.forEach((pid) => {
+            const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+            if (copy[dId]) delete copy[dId][holeKey];
+          });
+          return copy;
+        });
       } catch (err) {
         console.error('Fill pair pars error:', err);
+        setOptimisticScores((prev) => {
+          const copy = { ...prev };
+          filledPairPids.forEach((pid) => {
+            const dId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+            if (copy[dId]) delete copy[dId][holeKey];
+          });
+          return copy;
+        });
       }
     }
   };
@@ -1836,7 +1930,9 @@ export default function App() {
     );
   }
 
-  const activeHole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[activeHoleIdx] || DEFAULT_PAR72_HOLES[0];
+  const holesForActiveCourse = activeCourse.holes || DEFAULT_PAR72_HOLES;
+  const safeActiveHoleIdx = Math.min(Math.max(0, activeHoleIdx), Math.max(0, holesForActiveCourse.length - 1));
+  const activeHole = holesForActiveCourse[safeActiveHoleIdx] || DEFAULT_PAR72_HOLES[0];
   const modalRosterPlayer = (activeEvent.roster || []).find((p) => p.playerId === modalPlayerId);
 
   const navTabs = [
@@ -2309,7 +2405,7 @@ export default function App() {
             activeRound={activeRound}
             activeCourse={activeCourse}
             activeHole={activeHole}
-            activeHoleIdx={activeHoleIdx}
+            activeHoleIdx={safeActiveHoleIdx}
             setActiveHoleIdx={setActiveHoleIdx}
             playingAsPlayer={playingAsPlayer}
             isCaptainsChoiceRound={isCaptainsChoiceRound}

@@ -50,7 +50,7 @@ export default function ScorecardTab({
   activeRound,
   activeCourse,
   activeHole,
-  activeHoleIdx,
+  safeHoleIdx,
   setActiveHoleIdx,
   playingAsPlayer,
   isCaptainsChoiceRound,
@@ -111,11 +111,13 @@ export default function ScorecardTab({
   };
 
   const holesList = activeCourse?.holes || DEFAULT_PAR72_HOLES;
+  const safeHoleIdx = Math.min(Math.max(0, safeHoleIdx), Math.max(0, holesList.length - 1));
+  const currentHole = holesList[safeHoleIdx] || activeHole || DEFAULT_PAR72_HOLES[0];
   const isCurrentHoleComplete = useMemo(() => {
     if (isCaptainsChoiceRound) {
       return (
         filteredPairCards.length > 0 &&
-        filteredPairCards.every((pair) => getPairHoleGross(pair.playerIds, activeHole.number) !== null)
+        filteredPairCards.every((pair) => getPairHoleGross(pair.playerIds, currentHole.number) !== null)
       );
     }
     return (
@@ -127,7 +129,7 @@ export default function ScorecardTab({
             activeEvent.id,
             activeRound.id,
             p.playerId,
-            activeHole.number
+            currentHole.number
           ) !== null
       )
     );
@@ -138,7 +140,7 @@ export default function ScorecardTab({
     effectiveScoresMap,
     activeEvent.id,
     activeRound.id,
-    activeHole.number,
+    currentHole.number,
     getPairHoleGross,
     getHoleScoreFromMap
   ]);
@@ -327,7 +329,7 @@ export default function ScorecardTab({
             if (scoreA < scoreB) netUp += 1;
             else if (scoreB < scoreA) netUp -= 1;
 
-            if (h.number === activeHole?.number) {
+            if (h.number === currentHole?.number) {
               currentHoleResult = {
                 winner: scoreA < scoreB ? 'A' : scoreB < scoreA ? 'B' : 'H',
                 scoreA,
@@ -790,7 +792,7 @@ export default function ScorecardTab({
       <div className="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-xs">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {(activeCourse.holes || DEFAULT_PAR72_HOLES).map((h, idx) => {
-            const isCurrent = idx === activeHoleIdx;
+            const isCurrent = idx === safeHoleIdx;
             const complete = isCaptainsChoiceRound
               ? filteredPairCards.length > 0 &&
                 filteredPairCards.every((pair) => getPairHoleGross(pair.playerIds, h.number) !== null)
@@ -839,7 +841,7 @@ export default function ScorecardTab({
       >
         <button
           onClick={() => setActiveHoleIdx((i) => Math.max(0, i - 1))}
-          disabled={activeHoleIdx === 0}
+          disabled={safeHoleIdx === 0}
           className="p-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 active:scale-95 transition-all"
           aria-label="Previous Hole"
         >
@@ -848,23 +850,23 @@ export default function ScorecardTab({
 
         <div className="text-center">
           <div className={`text-[11px] uppercase tracking-widest font-bold ${theme.accentText}`}>
-            {activeRound.name} • {activeHoleIdx < 9 ? 'Front 9' : 'Back 9'}
+            {activeRound.name} • {safeHoleIdx < 9 ? 'Front 9' : 'Back 9'}
           </div>
           <div className="text-3xl font-extrabold font-serif mt-0.5">
-            Hole {activeHole.number}
+            Hole {currentHole.number}
           </div>
           <div className="flex items-center justify-center gap-2 mt-1 text-xs font-semibold text-white/90">
-            <span className="bg-white/15 px-2.5 py-0.5 rounded-full">Par {activeHole.par}</span>
-            {activeHole.yardage > 0 && (
-              <span className="bg-white/15 px-2.5 py-0.5 rounded-full">{activeHole.yardage} yds</span>
+            <span className="bg-white/15 px-2.5 py-0.5 rounded-full">Par {currentHole.par}</span>
+            {currentHole.yardage > 0 && (
+              <span className="bg-white/15 px-2.5 py-0.5 rounded-full">{currentHole.yardage} yds</span>
             )}
-            <span className="bg-white/15 px-2.5 py-0.5 rounded-full">HCP {activeHole.si}</span>
+            <span className="bg-white/15 px-2.5 py-0.5 rounded-full">HCP {currentHole.si}</span>
           </div>
         </div>
 
         <button
           onClick={() => setActiveHoleIdx((i) => Math.min(17, i + 1))}
-          disabled={activeHoleIdx === 17}
+          disabled={safeHoleIdx === holesList.length - 1}
           className="p-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 active:scale-95 transition-all"
           aria-label="Next Hole"
         >
@@ -989,7 +991,7 @@ export default function ScorecardTab({
               {/* Active Hole Outcome Note */}
               {m.currentHoleResult && (
                 <div className="pt-1.5 border-t border-stone-100 text-[11px] text-center text-stone-500">
-                  Hole {activeHole.number}:{' '}
+                  Hole {currentHole.number}:{' '}
                   {m.currentHoleResult.winner === 'H' ? (
                     <span className="font-semibold text-stone-700">
                       Halved (Net {m.currentHoleResult.scoreA})
@@ -1016,12 +1018,12 @@ export default function ScorecardTab({
           disabled={!canEditScores}
           onClick={() =>
             isCaptainsChoiceRound
-              ? handleFillBlankPairPars(filteredPairCards, activeHoleIdx)
-              : handleFillBlankPars(filteredScorecardPlayers, activeHoleIdx)
+              ? handleFillBlankPairPars(filteredPairCards, safeHoleIdx)
+              : handleFillBlankPars(filteredScorecardPlayers, safeHoleIdx)
           }
           className={`text-xs font-bold px-3 py-1.5 rounded-lg border border-stone-300 ${theme.secondaryBg} text-stone-800 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed`}
         >
-          Fill Blanks with Par ({activeHole.par})
+          Fill Blanks with Par ({currentHole.par})
         </button>
         {!canEditScores ? (
           <span className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
@@ -1062,12 +1064,12 @@ export default function ScorecardTab({
         ) : (
           <div className="space-y-3">
             {filteredPairCards.map((pair) => {
-              const gross = getPairHoleGross(pair.playerIds, activeHole.number);
+              const gross = getPairHoleGross(pair.playerIds, currentHole.number);
               const useNet = activeRound?.useNet !== false;
-              const strokes = useNet ? getStrokesForHole(pair.teamHcp, activeHole.si) : 0;
+              const strokes = useNet ? getStrokesForHole(pair.teamHcp, currentHole.si) : 0;
               const net = gross !== null ? gross - strokes : null;
               const stats = getPairRoundStats(pair);
-              const term = getScoreTerm(gross, activeHole.par);
+              const term = getScoreTerm(gross, currentHole.par);
 
               return (
                 <div
@@ -1104,9 +1106,9 @@ export default function ScorecardTab({
                       {term && (
                         <span
                           className={`font-bold px-1.5 py-0.2 rounded ${
-                            gross < activeHole.par
+                            gross < currentHole.par
                               ? 'bg-red-50 text-red-700'
-                              : gross === activeHole.par
+                              : gross === currentHole.par
                               ? 'bg-emerald-50 text-emerald-800'
                               : 'text-stone-600'
                           }`}
@@ -1124,7 +1126,7 @@ export default function ScorecardTab({
                     <div className="flex items-center gap-2">
                       <button
                         disabled={!canEditScores}
-                        onClick={() => handlePairScoreChange(pair, activeHoleIdx, -1)}
+                        onClick={() => handlePairScoreChange(pair, safeHoleIdx, -1)}
                         className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
                         aria-label={`Decrease score for ${pair.label}`}
                       >
@@ -1133,16 +1135,16 @@ export default function ScorecardTab({
 
                       <button
                         disabled={!canEditScores || gross !== null}
-                        onClick={() => handlePairScoreChange(pair, activeHoleIdx, 0)}
+                        onClick={() => handlePairScoreChange(pair, safeHoleIdx, 0)}
                         title={!canEditScores ? 'Round locked' : gross === null ? 'Tap to set Par' : undefined}
                         className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:hover:bg-transparent disabled:cursor-default"
                       >
-                        <ScoreBadge score={gross} par={activeHole.par} size="lg" />
+                        <ScoreBadge score={gross} par={currentHole.par} size="lg" />
                       </button>
 
                       <button
                         disabled={!canEditScores}
-                        onClick={() => handlePairScoreChange(pair, activeHoleIdx, 1)}
+                        onClick={() => handlePairScoreChange(pair, safeHoleIdx, 1)}
                         className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
                         aria-label={`Increase score for ${pair.label}`}
                       >
@@ -1153,7 +1155,7 @@ export default function ScorecardTab({
                     {canEditScores && gross !== null && (
                       <button
                         type="button"
-                        onClick={() => handleClearPairHoleScore(pair, activeHoleIdx)}
+                        onClick={() => handleClearPairHoleScore(pair, safeHoleIdx)}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors"
                         aria-label={`Clear score for ${pair.label}`}
                       >
@@ -1175,7 +1177,7 @@ export default function ScorecardTab({
               activeEvent.id,
               activeRound.id,
               rp.playerId,
-              activeHole.number
+              currentHole.number
             );
             const courseHcp = calculateCourseHandicap(
               rp.handicap,
@@ -1183,9 +1185,9 @@ export default function ScorecardTab({
               activeCourse?.parTotal,
               useCourseHandicap
             );
-            const strokes = getStrokesOnHole(courseHcp, activeHole.si);
+            const strokes = getStrokesOnHole(courseHcp, currentHole.si);
             const net = gross !== null ? gross - strokes : null;
-            const stab = net !== null ? getModifiedStablefordPoints(net, activeHole.par) : null;
+            const stab = net !== null ? getModifiedStablefordPoints(net, currentHole.par) : null;
             const team = (activeEvent.teams || []).find((t) => t.id === rp.teamId);
             const stats = calculatePlayerRoundStats(
               rp,
@@ -1195,7 +1197,7 @@ export default function ScorecardTab({
               effectiveScoresMap,
               useCourseHandicap
             );
-            const term = getScoreTerm(gross, activeHole.par);
+            const term = getScoreTerm(gross, currentHole.par);
 
             return (
               <div
@@ -1234,9 +1236,9 @@ export default function ScorecardTab({
                     {term && (
                       <span
                         className={`font-bold px-1.5 py-0.2 rounded ${
-                          gross < activeHole.par
+                          gross < currentHole.par
                             ? 'bg-red-50 text-red-700'
-                            : gross === activeHole.par
+                            : gross === currentHole.par
                             ? 'bg-emerald-50 text-emerald-800'
                             : 'text-stone-600'
                         }`}
@@ -1254,7 +1256,7 @@ export default function ScorecardTab({
                   <div className="flex items-center gap-2">
                     <button
                       disabled={!canEditScores}
-                      onClick={() => handleScoreChange(rp, activeHoleIdx, -1)}
+                      onClick={() => handleScoreChange(rp, safeHoleIdx, -1)}
                       className="w-12 h-12 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-800 flex items-center justify-center border border-stone-300 transition-all disabled:opacity-35 disabled:cursor-not-allowed"
                       aria-label={`Decrease score for ${rp.name}`}
                     >
@@ -1263,16 +1265,16 @@ export default function ScorecardTab({
 
                     <button
                       disabled={!canEditScores || gross !== null}
-                      onClick={() => handleScoreChange(rp, activeHoleIdx, 0)}
+                      onClick={() => handleScoreChange(rp, safeHoleIdx, 0)}
                       title={!canEditScores ? 'Round locked' : gross === null ? 'Tap to set Par' : undefined}
                       className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-stone-50 disabled:hover:bg-transparent disabled:cursor-default"
                     >
-                      <ScoreBadge score={gross} par={activeHole.par} size="lg" />
+                      <ScoreBadge score={gross} par={currentHole.par} size="lg" />
                     </button>
 
                     <button
                       disabled={!canEditScores}
-                      onClick={() => handleScoreChange(rp, activeHoleIdx, 1)}
+                      onClick={() => handleScoreChange(rp, safeHoleIdx, 1)}
                       className={`w-12 h-12 rounded-xl ${theme.headerBg} hover:opacity-90 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all disabled:opacity-35 disabled:cursor-not-allowed`}
                       aria-label={`Increase score for ${rp.name}`}
                     >
@@ -1283,7 +1285,7 @@ export default function ScorecardTab({
                   {canEditScores && gross !== null && (
                     <button
                       type="button"
-                      onClick={() => handleClearHoleScore(rp, activeHoleIdx)}
+                      onClick={() => handleClearHoleScore(rp, safeHoleIdx)}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors"
                       aria-label={`Clear score for ${rp.name}`}
                     >
@@ -1306,14 +1308,14 @@ export default function ScorecardTab({
             setActiveHoleIdx((i) => Math.max(0, i - 1));
             if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          disabled={activeHoleIdx === 0}
+          disabled={safeHoleIdx === 0}
           className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-35 disabled:cursor-not-allowed transition-all"
         >
           <ChevronLeft className="w-4 h-4" />
           Prev Hole
         </button>
 
-        {activeHoleIdx < 17 ? (
+        {safeHoleIdx < holesList.length - 1 ? (
           <button
             type="button"
             onClick={() => {
@@ -1327,7 +1329,7 @@ export default function ScorecardTab({
             }`}
           >
             <span>
-              {isCurrentHoleComplete ? 'Hole Complete · ' : ''}Next Hole ({activeHole.number + 1})
+              {isCurrentHoleComplete ? 'Hole Complete · ' : ''}Next Hole ({currentHole.number + 1})
             </span>
             <ChevronRight className="w-4 h-4" />
           </button>
