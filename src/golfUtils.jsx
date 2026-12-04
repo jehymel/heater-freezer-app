@@ -274,11 +274,20 @@ function resolveModalRoundCourse(roundsList, roundObj, coursesList, fallbackCour
     yardage: Number(holeYardages[idx]) > 0 ? Number(holeYardages[idx]) : h.yardage ?? null
   }));
   const parTotal = resolvedHoles.reduce((s, h) => s + (Number(h?.par) || 4), 0);
+  const resolvedRating =
+    selectedTee.rating !== '' && selectedTee.rating !== null && selectedTee.rating !== undefined
+      ? selectedTee.rating
+      : rawCourse.rating ?? '';
+  const resolvedSlope =
+    selectedTee.slope !== '' && selectedTee.slope !== null && selectedTee.slope !== undefined
+      ? selectedTee.slope
+      : rawCourse.slope ?? '';
+
   return {
     ...rawCourse,
     tees: selectedTee.label || selectedTee.name || rawCourse.tees,
-    rating: selectedTee.rating ?? rawCourse.rating ?? '',
-    slope: selectedTee.slope ?? rawCourse.slope ?? '',
+    rating: resolvedRating,
+    slope: resolvedSlope,
     parTotal,
     holes: resolvedHoles
   };
