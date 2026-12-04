@@ -50,7 +50,7 @@ export default function ScorecardTab({
   activeRound,
   activeCourse,
   activeHole,
-  safeHoleIdx,
+  activeHoleIdx,
   setActiveHoleIdx,
   playingAsPlayer,
   isCaptainsChoiceRound,
@@ -111,7 +111,7 @@ export default function ScorecardTab({
   };
 
   const holesList = activeCourse?.holes || DEFAULT_PAR72_HOLES;
-  const safeHoleIdx = Math.min(Math.max(0, safeHoleIdx), Math.max(0, holesList.length - 1));
+  const safeHoleIdx = Math.min(Math.max(0, activeHoleIdx), Math.max(0, holesList.length - 1));
   const currentHole = holesList[safeHoleIdx] || activeHole || DEFAULT_PAR72_HOLES[0];
   const isCurrentHoleComplete = useMemo(() => {
     if (isCaptainsChoiceRound) {
