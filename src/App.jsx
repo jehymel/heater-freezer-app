@@ -793,6 +793,7 @@ export default function App() {
     const batch = writeBatch(db);
     let count = 0;
 
+    const filledDocIds = [];
     editablePlayers.forEach((rp) => {
       const existing = getHoleScoreFromMap(
         effectiveScoresMap,
@@ -803,6 +804,7 @@ export default function App() {
       );
       if (existing === null) {
         const docId = `${activeEvent.id}__${activeRound.id}__${rp.playerId}`;
+        filledDocIds.push(docId);
         batch.set(
           publicDoc('golf_scores', docId),
           {
@@ -820,6 +822,13 @@ export default function App() {
     });
 
     if (count > 0) {
+      setOptimisticScores((prev) => {
+        const next = { ...prev };
+        filledDocIds.forEach((docId) => {
+          next[docId] = { ...(next[docId] || {}), [holeKey]: hole.par };
+        });
+        return next;
+      });
       showToast(
         isOnline
           ? `Set ${count} blank score${count > 1 ? 's' : ''} to Par (${hole.par})`
@@ -827,6 +836,13 @@ export default function App() {
       );
       try {
         await batch.commit();
+        setOptimisticScores((prev) => {
+          const copy = { ...prev };
+          filledDocIds.forEach((docId) => {
+            if (copy[docId]) delete copy[docId][holeKey];
+          });
+          return copy;
+        });
       } catch (err) {
         console.error('Fill pars error:', err);
       }
@@ -1848,10 +1864,12 @@ export default function App() {
     const batch = writeBatch(db);
     let count = 0;
 
+    const filledPairDocIds = [];
     editablePairs.forEach((pair) => {
       if (getPairHoleGross(pair.playerIds, hole.number) === null) {
         pair.playerIds.forEach((pid) => {
           const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+          filledPairDocIds.push(docId);
           batch.set(
             publicDoc('golf_scores', docId),
             {
@@ -1870,6 +1888,13 @@ export default function App() {
     });
 
     if (count > 0) {
+      setOptimisticScores((prev) => {
+        const next = { ...prev };
+        filledPairDocIds.forEach((docId) => {
+          next[docId] = { ...(next[docId] || {}), [holeKey]: hole.par };
+        });
+        return next;
+      });
       showToast(
         isOnline
           ? `Set ${count} blank pair${count > 1 ? 's' : ''} to Par (${hole.par})`
@@ -1877,6 +1902,13 @@ export default function App() {
       );
       try {
         await batch.commit();
+        setOptimisticScores((prev) => {
+          const copy = { ...prev };
+          filledPairDocIds.forEach((docId) => {
+            if (copy[docId]) delete copy[docId][holeKey];
+          });
+          return copy;
+        });
       } catch (err) {
         console.error('Fill pair pars error:', err);
       }

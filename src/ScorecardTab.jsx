@@ -106,7 +106,7 @@ export default function ScorecardTab({
     touchStartXRef.current = null;
     if (Math.abs(dx) < 40) return;
     if (dx < 0) {
-      setActiveHoleIdx((i) => Math.min(17, i + 1));
+      setActiveHoleIdx((i) => Math.min(Math.max(0, holesList.length - 1), i + 1));
     } else {
       setActiveHoleIdx((i) => Math.max(0, i - 1));
     }
@@ -909,7 +909,7 @@ export default function ScorecardTab({
         </div>
 
         <button
-          onClick={() => setActiveHoleIdx((i) => Math.min(17, i + 1))}
+          onClick={() => setActiveHoleIdx((i) => Math.min(Math.max(0, holesList.length - 1), i + 1))}
           disabled={safeHoleIdx === holesList.length - 1}
           className="p-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 active:scale-95 transition-all"
           aria-label="Next Hole"
@@ -1365,7 +1365,7 @@ export default function ScorecardTab({
           <button
             type="button"
             onClick={() => {
-              setActiveHoleIdx((i) => Math.min(17, i + 1));
+              setActiveHoleIdx((i) => Math.min(Math.max(0, holesList.length - 1), i + 1));
               if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-extrabold transition-all active:scale-[0.99] ${
