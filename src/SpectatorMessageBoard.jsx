@@ -35,7 +35,7 @@ export default function SpectatorMessageBoard({
   const eventMessages = useMemo(() => {
     if (!activeEvent) return [];
     return (messages || [])
-      .filter((m) => m.eventId === activeEvent.id)
+      .filter((m) => m.eventId === activeEvent.id && m.kind !== 'trash_talk')
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   }, [messages, activeEvent]);
 

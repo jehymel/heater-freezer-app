@@ -46,6 +46,7 @@ import HistoryTab from './HistoryTab';
 import AppModals from './AppModals';
 import MyGolfCard from './MyGolfCard';
 import SpectatorMessageBoard from './SpectatorMessageBoard';
+import TrashTalkBoard from './TrashTalkBoard';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
   calculateCourseHandicap,
@@ -1574,14 +1575,42 @@ export default function App() {
     }
   };
 
+  const handlePostTrashTalk = async ({ body, roundId, roundName }) => {
+    if (!user || !activeEvent || !playingAsPlayer || !body?.trim()) return false;
+    const id = `tt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const playerTeam = (activeEvent.teams || []).find((t) => t.id === playingAsPlayer.teamId);
+    try {
+      await setDoc(publicDoc('golf_messages', id), {
+        kind: 'trash_talk',
+        eventId: activeEvent.id,
+        roundId: roundId || activeRound?.id || null,
+        roundName: roundName || activeRound?.name || '',
+        playerId: playingAsPlayer.playerId,
+        senderName: playingAsPlayer.name,
+        teamId: playingAsPlayer.teamId || '',
+        teamName: playerTeam?.name || '',
+        teamColor: playerTeam?.color || '',
+        body: body.trim().slice(0, 240),
+        authorUid: user.uid,
+        createdAt: Date.now()
+      });
+      showToast('Trash talk posted!');
+      return true;
+    } catch (err) {
+      console.error('Post trash talk error:', err);
+      showToast('Could not post message', 'error');
+      return false;
+    }
+  };
+
   const handleDeleteSpectatorMessage = async (messageId) => {
     if (!user || !messageId) return;
     try {
       await deleteDoc(publicDoc('golf_messages', messageId));
-      showToast('Note removed');
+      showToast('Message removed');
     } catch (err) {
       console.error('Delete spectator message error:', err);
-      showToast('Failed to remove note', 'error');
+      showToast('Failed to remove message', 'error');
     }
   };
 
@@ -2560,6 +2589,21 @@ export default function App() {
                 View Round Matches <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            <TrashTalkBoard
+              theme={theme}
+              messages={spectatorMessages}
+              activeEvent={activeEvent}
+              activeRound={activeRound}
+              playingAsPlayer={playingAsPlayer}
+              teamsById={Object.fromEntries((activeEvent.teams || []).map((t) => [t.id, t]))}
+              currentUid={user?.uid || null}
+              isSpectator={isSpectator}
+              canModerate={!isSpectator && commissionerUnlocked}
+              onSelectProfile={() => setShowPlayingAsModal(true)}
+              onPostMessage={handlePostTrashTalk}
+              onDeleteMessage={handleDeleteSpectatorMessage}
+            />
 
             <SpectatorMessageBoard
               theme={theme}
