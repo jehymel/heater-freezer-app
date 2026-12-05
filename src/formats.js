@@ -471,7 +471,8 @@ export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'be
 }
 
 /**
- * Generates default foursomes for any number of teams (2 big teams, teams of 4, or teams of 2).
+ * Generates default foursomes for any number of teams (2 big teams, teams of 4, teams of 2, or individual)
+ * while guaranteeing at most Math.ceil(players.length / 4) groups so shuffling never spawns an extra group.
  */
 export function createDefaultGroupsForTeams(teams = [], players = [], formatId = 'best_ball_match', shuffle = false) {
   const shuffleList = (arr) => {
@@ -483,59 +484,216 @@ export function createDefaultGroupsForTeams(teams = [], players = [], formatId =
     return copy;
   };
 
-  if (!teams || teams.length <= 2) {
-    const tAId = teams?.[0]?.id;
-    const tBId = teams?.[1]?.id;
-    let aIds = players.filter((p) => (p.teamId ?? p.team) === tAId).map((p) => p.id);
-    let bIds = players.filter((p) => (p.teamId ?? p.team) === tBId).map((p) => p.id);
-    if (aIds.length === 0 && bIds.length === 0 && players.length > 0) {
-      const mid = Math.ceil(players.length / 2);
-      aIds = players.slice(0, mid).map((p) => p.id);
-      bIds = players.slice(mid).map((p) => p.id);
-    }
-    return createDefaultGroups(
-      shuffle ? shuffleList(aIds) : aIds,
-      shuffle ? shuffleList(bIds) : bIds,
-      formatId
-    );
-  }
+  if (!Array.isArray(players) || players.length === 0) return [];
 
   const format = getFormatById(formatId);
   const defaultInd = Boolean(format.defaultCountsForIndividual);
-  const orderedTeams = shuffle ? shuffleList(teams) : [...teams];
-  const groups = [];
-  let groupCounter = 1;
+  const targetGroups = Math.max(1, Math.ceil(players.length / 4));
+  const maxSides = targetGroups * 2;
 
-  for (let t = 0; t < orderedTeams.length; t += 2) {
-    const tA = orderedTeams[t];
-    const tB = orderedTeams[t + 1];
-    const aIds = players.filter((p) => (p.teamId ?? p.team) === tA.id).map((p) => p.id);
-    const bIds = tB ? players.filter((p) => (p.teamId ?? p.team) === tB.id).map((p) => p.id) : [];
+  // 1. Group active players by team (ignoring empty teams)
+  const buckets = [];
+  const assignedIds = new Set();
 
-    const pairGroups = createDefaultGroups(
-      shuffle ? shuffleList(aIds) : aIds,
-      shuffle ? shuffleList(bIds) : bIds,
-      formatId
-    );
-
-    pairGroups.forEach((pg) => {
-      groups.push({
-        ...pg,
-        id: `group-${groupCounter}`,
-        name: `Group ${groupCounter}`,
-        matches: (pg.matches || []).map((m, idx) => ({
-          ...m,
-          id: `g${groupCounter}-m${idx + 1}`,
-          sideATeamId: tA.id,
-          sideBTeamId: tB?.id || '',
-          countsForIndividual: defaultInd,
-        })),
+  (teams || []).forEach((t) => {
+    if (!t?.id) return;
+    const members = players
+      .filter((p) => (p.teamId ?? p.team) === t.id)
+      .map((p) => p.id);
+    if (members.length > 0) {
+      members.forEach((id) => assignedIds.add(id));
+      buckets.push({
+        teamId: t.id,
+        playerIds: shuffle ? shuffleList(members) : members,
       });
-      groupCounter += 1;
+    }
+  });
+
+  const unassigned = players
+    .filter((p) => !assignedIds.has(p.id))
+    .map((p) => p.id);
+
+  // If no players belong to a configured team (e.g. Individual mode), split evenly across two virtual sides
+  if (buckets.length === 0) {
+    const ordered = shuffle ? shuffleList(unassigned) : unassigned;
+    const mid = Math.ceil(ordered.length / 2);
+    return createDefaultGroups(ordered.slice(0, mid), ordered.slice(mid), formatId);
+  }
+
+  if (unassigned.length > 0) {
+    buckets.push({
+      teamId: '',
+      playerIds: shuffle ? shuffleList(unassigned) : unassigned,
     });
   }
 
-  return groups;
+  const orderedBuckets = shuffle ? shuffleList(buckets) : buckets;
+
+  // 2. Split each team into sides of up to 2 players
+  let sides = [];
+  orderedBuckets.forEach((b) => {
+    for (let i = 0; i < b.playerIds.length; i += 2) {
+      sides.push({
+        teamId: b.teamId,
+        playerIds: b.playerIds.slice(i, i + 2),
+      });
+    }
+  });
+
+  // 3. If uneven/odd team counts produced more sides than 2 * targetGroups
+  //    (e.g., 4 teams of 3 = 8 sides for 12 players, or 2 teams of 7 & 5 = 7 sides for 12 players),
+  //    merge pairs of 1-player sides until everything fits cleanly in targetGroups foursomes.
+  while (sides.length > maxSides) {
+    const firstSingleIdx = sides.findIndex((s) => s.playerIds.length === 1);
+    if (firstSingleIdx === -1) break;
+    let secondSingleIdx = -1;
+    for (let i = firstSingleIdx + 1; i < sides.length; i++) {
+      if (sides[i].playerIds.length === 1) {
+        secondSingleIdx = i;
+        break;
+      }
+    }
+    if (secondSingleIdx === -1) break;
+
+    const side1 = sides[firstSingleIdx];
+    const side2 = sides[secondSingleIdx];
+    const count1 = sides.filter((s) => s.teamId === side1.teamId).length;
+    const count2 = sides.filter((s) => s.teamId === side2.teamId).length;
+    const keepTeam2First = Boolean(side2.teamId) && (!side1.teamId || count2 < count1);
+
+    sides[firstSingleIdx] = {
+      teamId: keepTeam2First ? side2.teamId : side1.teamId,
+      playerIds: keepTeam2First
+        ? [...side2.playerIds, ...side1.playerIds]
+        : [...side1.playerIds, ...side2.playerIds],
+    };
+    sides.splice(secondSingleIdx, 1);
+  }
+
+  if (shuffle) {
+    sides = shuffleList(sides);
+  }
+
+  // 4. Pair sides into foursomes, always prioritizing different teams and the team with the most remaining sides
+  const remaining = sides.map((s, idx) => ({ ...s, _idx: idx }));
+  let pairedGroups = [];
+
+  const getTeamCounts = () => {
+    const counts = {};
+    remaining.forEach((s) => {
+      const k = s.teamId || '__none__';
+      counts[k] = (counts[k] || 0) + 1;
+    });
+    return counts;
+  };
+
+  while (remaining.length > 0) {
+    const counts = getTeamCounts();
+    remaining.sort((a, b) => {
+      const ca = counts[a.teamId || '__none__'] || 0;
+      const cb = counts[b.teamId || '__none__'] || 0;
+      if (cb !== ca) return cb - ca;
+      if (b.playerIds.length !== a.playerIds.length) return b.playerIds.length - a.playerIds.length;
+      return a._idx - b._idx;
+    });
+
+    const sideA = remaining.shift();
+    if (remaining.length === 0) {
+      pairedGroups.push({ sideA, sideB: { teamId: '', playerIds: [] } });
+      break;
+    }
+
+    const countsAfter = getTeamCounts();
+    let bestIdx = 0;
+    let bestScore = -Infinity;
+    for (let i = 0; i < remaining.length; i++) {
+      const cand = remaining[i];
+      const diffTeam = cand.teamId && sideA.teamId ? (cand.teamId !== sideA.teamId ? 1 : 0) : 1;
+      const teamCount = countsAfter[cand.teamId || '__none__'] || 0;
+      const sameSize = cand.playerIds.length === sideA.playerIds.length ? 1 : 0;
+      const score = diffTeam * 10000 + teamCount * 100 + sameSize * 10 + cand.playerIds.length;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    const [sideB] = remaining.splice(bestIdx, 1);
+    pairedGroups.push({ sideA, sideB });
+  }
+
+  // Keep Team A on the left (sideA) and Team B on the right (sideB) for standard 2-team events
+  if (teams && teams.length === 2) {
+    const tAId = teams[0]?.id;
+    const tBId = teams[1]?.id;
+    pairedGroups.forEach((pg) => {
+      if (pg.sideA.teamId === tBId && pg.sideB.teamId === tAId) {
+        const tmp = pg.sideA;
+        pg.sideA = pg.sideB;
+        pg.sideB = tmp;
+      }
+    });
+  }
+
+  if (shuffle && pairedGroups.length > 1) {
+    pairedGroups = shuffleList(pairedGroups);
+  }
+
+  // 5. Build RoundMatches group objects
+  return pairedGroups.map(({ sideA, sideB }, idx) => {
+    const gNum = idx + 1;
+    const aPair = sideA.playerIds;
+    const bPair = sideB.playerIds;
+
+    const matches =
+      format.mode === 'singles_1v1'
+        ? [
+            ...(aPair[0] || bPair[0]
+              ? [
+                  {
+                    id: `g${gNum}-m1`,
+                    sideA: aPair[0] ? [aPair[0]] : [],
+                    sideB: bPair[0] ? [bPair[0]] : [],
+                    sideATeamId: sideA.teamId || '',
+                    sideBTeamId: sideB.teamId || '',
+                    pointsValue: 1,
+                    countsForIndividual: defaultInd,
+                  },
+                ]
+              : []),
+            ...(aPair[1] || bPair[1]
+              ? [
+                  {
+                    id: `g${gNum}-m2`,
+                    sideA: aPair[1] ? [aPair[1]] : [],
+                    sideB: bPair[1] ? [bPair[1]] : [],
+                    sideATeamId: sideA.teamId || '',
+                    sideBTeamId: sideB.teamId || '',
+                    pointsValue: 1,
+                    countsForIndividual: defaultInd,
+                  },
+                ]
+              : []),
+          ]
+        : [
+            {
+              id: `g${gNum}-m1`,
+              sideA: aPair,
+              sideB: bPair,
+              sideATeamId: sideA.teamId || '',
+              sideBTeamId: sideB.teamId || '',
+              pointsValue: 1,
+              countsForIndividual: defaultInd,
+            },
+          ];
+
+    return {
+      id: `group-${gNum}`,
+      name: `Group ${gNum}`,
+      teeTime: '',
+      matches,
+    };
+  });
 }
 
 /**

@@ -1,0 +1,8 @@
+{
+  "name": "Heater & Freezer Golf Club",
+  "description": "Live golf trip scoring, match pairings, USGA handicaps, club history, and scorecard scanning for Heater & Freezer Golf Club.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

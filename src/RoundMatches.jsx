@@ -240,7 +240,12 @@ export default function RoundMatches({
 
   const handleAutoGenerate = (shuffle = false) => {
     const nextGroups = createDefaultGroupsForTeams(effectiveTeams, players, activeFormatId, shuffle);
-    commitRoundPatch({ groups: nextGroups });
+    const mergedGroups = nextGroups.map((g, idx) => ({
+      ...g,
+      name: groups[idx]?.name || g.name,
+      teeTime: groups[idx]?.teeTime || g.teeTime,
+    }));
+    commitRoundPatch({ groups: mergedGroups });
   };
 
   const handleAddGroup = () => {
