@@ -3,10 +3,11 @@
 // Create Event, Commissioner PIN, and Player Scorecard.
 
 import React from 'react';
-import { BookOpen, CheckCircle2, Copy, ExternalLink, Eye, Lock, Share2, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Copy, Eye, Lock, Share2, X } from 'lucide-react';
 import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 import MyGolfCard from './MyGolfCard';
+import PlayerGuideModal from './PlayerGuideModal';
 
 export default function AppModals({
   theme,
@@ -48,7 +49,9 @@ export default function AppModals({
   setCommissionerUnlocked,
   showToast,
   modalRosterPlayer,
-  setModalPlayerId
+  setModalPlayerId,
+  showPlayerGuideModal = false,
+  setShowPlayerGuideModal
 }) {
   return (
     <>
@@ -253,16 +256,17 @@ export default function AppModals({
               </form>
 
               <div className="pt-2 border-t border-stone-200 flex items-center justify-between gap-2 text-xs">
-                <a
-                  href="https://docs.google.com/document/d/1hOvCcMTw1vU1zVkI3zAlBiFs-7zaF1IFTriVoUev_cA/edit?usp=drivesdk&ouid=100864596513073299018"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShareModal(false);
+                    setShowPlayerGuideModal?.(true);
+                  }}
                   className={`inline-flex items-center gap-1.5 font-bold ${theme.primaryText} hover:underline`}
                 >
                   <BookOpen className="w-3.5 h-3.5 text-[#C8A24A]" />
-                  <span>Player Guide</span>
-                  <ExternalLink className="w-3 h-3 opacity-75" />
-                </a>
+                  <span>Open Player Guide</span>
+                </button>
                 {user && (
                   <span className="text-[10px] text-stone-400 font-mono truncate max-w-[170px]" title={user.uid}>
                     {user.uid}
@@ -444,6 +448,12 @@ export default function AppModals({
           onClose={() => setModalPlayerId(null)}
         />
       )}
+
+      <PlayerGuideModal
+        isOpen={showPlayerGuideModal}
+        onClose={() => setShowPlayerGuideModal?.(false)}
+        activeEvent={activeEvent}
+      />
     </>
   );
 }

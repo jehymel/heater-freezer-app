@@ -35,7 +35,8 @@ import {
   WifiOff,
   Crown,
   Lock,
-  Unlock
+  Unlock,
+  BookOpen
 } from 'lucide-react';
 import { auth, db, publicCol, publicDoc, userPrefDoc } from './firebase';
 import RoundMatches from './RoundMatches';
@@ -194,6 +195,7 @@ export default function App() {
   const [showPlayingAsModal, setShowPlayingAsModal] = useState(false);
   const [showEventSwitcherModal, setShowEventSwitcherModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showPlayerGuideModal, setShowPlayerGuideModal] = useState(false);
   const [showCreateEventModal, setShowCreateEventModal] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [toast, setToast] = useState(null);
@@ -2594,6 +2596,16 @@ export default function App() {
                 </button>
 
                 <button
+                  type="button"
+                  onClick={() => setShowPlayerGuideModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded-full bg-white/10 text-white/90 hover:bg-white/20 transition-colors font-semibold"
+                  title="Player Quick-Start Guide"
+                >
+                  <BookOpen className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                  <span className="hidden sm:inline">Guide</span>
+                </button>
+
+                <button
                   onClick={() => setShowShareModal(true)}
                   className={`flex items-center gap-1 px-2.5 py-1 rounded-full ${theme.accentBg} ${theme.accentDarkText} font-bold hover:opacity-90`}
                   title="Share / Join Event"
@@ -3141,6 +3153,8 @@ export default function App() {
         showToast={showToast}
         modalRosterPlayer={modalRosterPlayer}
         setModalPlayerId={setModalPlayerId}
+        showPlayerGuideModal={showPlayerGuideModal}
+        setShowPlayerGuideModal={setShowPlayerGuideModal}
       />
     </div>
   );
