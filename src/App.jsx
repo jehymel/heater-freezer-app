@@ -1379,7 +1379,7 @@ export default function App() {
   const fallbackNetStandings = useMemo(() => {
     if (!activeEvent?.roster?.length) return [];
     const nonScrambleRounds = (activeEvent.rounds || []).filter(
-      (r) => r.format !== 'best_ball_captains_choice'
+      (r) => r.format !== 'best_ball_captains_choice' && r.format !== 'group_scramble'
     );
     return activeEvent.roster
       .map((rp) => {
@@ -1420,6 +1420,53 @@ export default function App() {
 
   const handleCompleteAndCrownChampion = async () => {
     if (!activeEvent) return;
+    const isTeamOnly = Boolean(activeEvent.teamOnlyChampion) || championshipSummary.isTeamOnlyEvent;
+
+    if (championshipSummary.isGroupScrambleEvent) {
+      const topGroup = championshipSummary.groupScrambleStandings.find((g) => g.holesPlayed > 0);
+      if (!topGroup) {
+        showToast('Enter at least one hole score before crowning a champion.', 'error');
+        return;
+      }
+      const memberNames = topGroup.members.map((m) => m.name.split(' ')[0]).join(', ');
+      const winnerName = topGroup.isPairTeam
+        ? topGroup.name
+        : memberNames
+        ? `${topGroup.name} (${memberNames})`
+        : topGroup.name;
+      const winningTeamName = 'Team Scramble Champion';
+      const winningScoreLabel = `${formatToPar(topGroup.netToPar)} Net (${topGroup.netTotal} Net / ${topGroup.grossTotal} Gross)`;
+
+      await updateActiveEventDoc({
+        status: 'completed',
+        championSummary: { winnerName, winningTeamName, winningScoreLabel, isTeamOnly: true }
+      });
+      showToast(`Crowned ${topGroup.name} as ${activeEvent.name} Team Champion!`);
+      return;
+    }
+
+    if (isTeamOnly && activeEvent.teamMode === 'teams') {
+      const mode = activeEvent.teamScoringMode || 'match_points';
+      const topTeam =
+        mode === 'field_net'
+          ? championshipSummary.teamStandingsByNet[0]
+          : championshipSummary.teamStandingsByPoints[0];
+      if (!topTeam) return;
+      const winnerName = topTeam.name;
+      const winningTeamName = 'Team Champion';
+      const winningScoreLabel =
+        mode === 'field_net'
+          ? `${formatToPar(topTeam.netToPar)} Net (${topTeam.netTotal} Net)`
+          : `${formatMatchPts(topTeam.matchPoints)} pts`;
+
+      await updateActiveEventDoc({
+        status: 'completed',
+        championSummary: { winnerName, winningTeamName, winningScoreLabel, isTeamOnly: true }
+      });
+      showToast(`Crowned ${winnerName} as ${activeEvent.name} Team Champion!`);
+      return;
+    }
+
     const topInd = championshipSummary.individualStandings.find((p) => p.holesPlayed > 0);
     const fallbackTop = fallbackNetStandings[0];
     if (!topInd && !fallbackTop) return;
@@ -1582,7 +1629,9 @@ export default function App() {
     setActiveTab('scorecard');
   };
 
-  const isCaptainsChoiceRound = activeRound?.format === 'best_ball_captains_choice';
+  const isGroupScrambleRound = activeRound?.format === 'group_scramble';
+  const isCaptainsChoiceRound =
+    activeRound?.format === 'best_ball_captains_choice' || isGroupScrambleRound;
 
   const roundPairCards = useMemo(() => {
     if (!activeEvent || !activeRound || !isCaptainsChoiceRound) return [];
@@ -1599,6 +1648,98 @@ export default function App() {
     (activeRound.groups || []).forEach((group, gIdx) => {
       const groupId = group.id || `group-${gIdx + 1}`;
       const groupName = group.name || `Group ${gIdx + 1}`;
+
+      if (isGroupScrambleRound) {
+        const scrambleSize = [2, 3, 4].includes(Number(activeRound?.scrambleGroupSize))
+          ? Number(activeRound.scrambleGroupSize)
+          : 4;
+        const sideAIds = [];
+        const sideBIds = [];
+        let sideATeamId = '';
+        let sideBTeamId = '';
+        (group.matches || []).forEach((match) => {
+          if (!sideATeamId && match.sideATeamId) sideATeamId = match.sideATeamId;
+          if (!sideBTeamId && match.sideBTeamId) sideBTeamId = match.sideBTeamId;
+          (match.sideA || []).forEach((id) => {
+            if (id && !sideAIds.includes(id)) sideAIds.push(id);
+          });
+          (match.sideB || []).forEach((id) => {
+            if (id && !sideBIds.includes(id)) sideBIds.push(id);
+          });
+        });
+
+        const isTwoPersonInGroup =
+          scrambleSize === 2 || (sideAIds.length > 0 && sideBIds.length > 0);
+
+        if (isTwoPersonInGroup) {
+          [
+            { sideKey: 'A', ids: sideAIds, explicitTeamId: sideATeamId, colorIdx: gIdx * 2 },
+            { sideKey: 'B', ids: sideBIds, explicitTeamId: sideBTeamId, colorIdx: gIdx * 2 + 1 }
+          ].forEach(({ sideKey, ids, explicitTeamId, colorIdx }) => {
+            const members = ids.map((id) => rosterById[id]).filter(Boolean);
+            if (members.length === 0) return;
+            const inferredTeamId = members.find((m) => m.teamId)?.teamId || explicitTeamId;
+            const fallbackColor = TEAM_COLOR_PALETTE[colorIdx % TEAM_COLOR_PALETTE.length].hex;
+            const team = (inferredTeamId && teamsById[inferredTeamId]) || {
+              id: `${groupId}-${sideKey}`,
+              name: `${groupName} · Team ${sideKey === 'A' ? '1' : '2'}`,
+              color: fallbackColor
+            };
+            const memberCourseHcps = members.map((m) =>
+              calculateCourseHandicap(
+                m.handicap,
+                activeCourse,
+                activeCourse?.parTotal,
+                useCourseHandicap
+              )
+            );
+            cards.push({
+              key: `${groupId}-scramble-${sideKey}`,
+              groupId,
+              groupName,
+              teeTime: group.teeTime || '',
+              team,
+              players: members,
+              playerIds: members.map((m) => m.playerId),
+              label: members.map((m) => m.name.split(' ')[0]).join(' & '),
+              teamHcp: getScrambleTeamHandicap(memberCourseHcps)
+            });
+          });
+          return;
+        }
+
+        const allIds = [...sideAIds, ...sideBIds.filter((id) => !sideAIds.includes(id))];
+        const members = allIds.map((id) => rosterById[id]).filter(Boolean);
+        if (members.length === 0) return;
+        const inferredTeamId = members.find((m) => m.teamId)?.teamId || sideATeamId;
+        const fallbackColor = TEAM_COLOR_PALETTE[gIdx % TEAM_COLOR_PALETTE.length].hex;
+        const team = (inferredTeamId && teamsById[inferredTeamId]) || {
+          id: groupId,
+          name: groupName,
+          color: fallbackColor
+        };
+        const memberCourseHcps = members.map((m) =>
+          calculateCourseHandicap(
+            m.handicap,
+            activeCourse,
+            activeCourse?.parTotal,
+            useCourseHandicap
+          )
+        );
+        cards.push({
+          key: `${groupId}-scramble`,
+          groupId,
+          groupName,
+          teeTime: group.teeTime || '',
+          team,
+          players: members,
+          playerIds: members.map((m) => m.playerId),
+          label: members.map((m) => m.name.split(' ')[0]).join(' · '),
+          teamHcp: getScrambleTeamHandicap(memberCourseHcps)
+        });
+        return;
+      }
+
       (group.matches || []).forEach((match, mIdx) => {
         [
           { sideKey: 'A', ids: match.sideA || [], fallbackTeam: matchTeamA, explicitTeamId: match.sideATeamId },
@@ -1637,6 +1778,7 @@ export default function App() {
     activeCourse,
     useCourseHandicap,
     isCaptainsChoiceRound,
+    isGroupScrambleRound,
     matchTeams,
     matchTeamA,
     matchTeamB
@@ -1925,41 +2067,54 @@ export default function App() {
     lines.push(`⛳ ${activeCourse.name} | Join Code: ${activeEvent.joinCode}`);
     lines.push('');
 
-    if (activeEvent.teamMode === 'teams') {
-      const mode = activeEvent.teamScoringMode || 'match_points';
-      if (mode === 'field_net') {
-        lines.push('🏆 TEAM CUP (FIELD LOW NET):');
-        championshipSummary.teamStandingsByNet.forEach((t, idx) => {
-          lines.push(
-            `${idx + 1}. ${t.name}: ${t.holesPlayed > 0 ? `${formatToPar(t.netToPar)} (${t.netTotal} Net)` : '–'}`
-          );
-        });
-      } else {
-        lines.push('🏆 TEAM CUP (MATCH POINTS):');
-        championshipSummary.teamStandingsByPoints.forEach((t, idx) => {
-          lines.push(`${idx + 1}. ${t.name}: ${formatMatchPts(t.matchPoints)} pts`);
-        });
-      }
-      lines.push('');
-    }
-
-    const activeInd = championshipSummary.individualStandings.filter((p) => p.holesPlayed > 0);
-    if (activeInd.length > 0) {
-      lines.push(
-        `👑 INDIVIDUAL CHAMPION (LOW NET · ${championshipSummary.qualifyingRoundNames.join(', ')}):`
-      );
-      activeInd.forEach((p, idx) => {
-        lines.push(
-          `${idx + 1}. ${p.name} — ${formatToPar(p.netToPar)} (${p.netTotal} Net) [Thru ${p.holesPlayed}]`
-        );
-      });
-    } else if (fallbackNetStandings.some((r) => r.thru > 0)) {
-      lines.push('📊 INDIVIDUAL NET STANDINGS:');
-      fallbackNetStandings.forEach((row, idx) => {
+    if (championshipSummary.isGroupScrambleEvent) {
+      lines.push('🏆 GROUP SCRAMBLE STANDINGS (LOW GROUP):');
+      championshipSummary.groupScrambleStandings.forEach((g, idx) => {
         const scoreStr =
-          row.thru === 0 ? '–' : `${formatToPar(row.netToPar)} (${row.netTotal} Net)`;
-        lines.push(`${idx + 1}. ${row.player.name} — ${scoreStr} [Thru ${row.thru || '-'}]`);
+          g.holesPlayed === 0
+            ? '–'
+            : `${formatToPar(g.netToPar)} (${g.netTotal} Net / ${g.grossTotal} Gross) [Thru ${g.holesPlayed}]`;
+        lines.push(`${idx + 1}. ${g.name} — ${scoreStr}`);
       });
+    } else {
+      if (activeEvent.teamMode === 'teams') {
+        const mode = activeEvent.teamScoringMode || 'match_points';
+        if (mode === 'field_net') {
+          lines.push('🏆 TEAM CUP (FIELD LOW NET):');
+          championshipSummary.teamStandingsByNet.forEach((t, idx) => {
+            lines.push(
+              `${idx + 1}. ${t.name}: ${t.holesPlayed > 0 ? `${formatToPar(t.netToPar)} (${t.netTotal} Net)` : '–'}`
+            );
+          });
+        } else {
+          lines.push('🏆 TEAM CUP (MATCH POINTS):');
+          championshipSummary.teamStandingsByPoints.forEach((t, idx) => {
+            lines.push(`${idx + 1}. ${t.name}: ${formatMatchPts(t.matchPoints)} pts`);
+          });
+        }
+        lines.push('');
+      }
+
+      if (!activeEvent.teamOnlyChampion && !championshipSummary.isTeamOnlyEvent) {
+        const activeInd = championshipSummary.individualStandings.filter((p) => p.holesPlayed > 0);
+        if (activeInd.length > 0) {
+          lines.push(
+            `👑 INDIVIDUAL CHAMPION (LOW NET · ${championshipSummary.qualifyingRoundNames.join(', ')}):`
+          );
+          activeInd.forEach((p, idx) => {
+            lines.push(
+              `${idx + 1}. ${p.name} — ${formatToPar(p.netToPar)} (${p.netTotal} Net) [Thru ${p.holesPlayed}]`
+            );
+          });
+        } else if (fallbackNetStandings.some((r) => r.thru > 0)) {
+          lines.push('📊 INDIVIDUAL NET STANDINGS:');
+          fallbackNetStandings.forEach((row, idx) => {
+            const scoreStr =
+              row.thru === 0 ? '–' : `${formatToPar(row.netToPar)} (${row.netTotal} Net)`;
+            lines.push(`${idx + 1}. ${row.player.name} — ${scoreStr} [Thru ${row.thru || '-'}]`);
+          });
+        }
+      }
     }
 
     const text = lines.join('\n');
@@ -2378,6 +2533,7 @@ export default function App() {
               onSelectPlayer={(playerId) => setModalPlayerId(playerId)}
               activeRoundName={activeRound.name}
               activeRoundId={activeRound.id}
+              hideIndividual={Boolean(activeEvent.teamOnlyChampion) || championshipSummary.isTeamOnlyEvent}
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl px-4 py-2.5 border border-stone-200 shadow-xs text-xs">
@@ -2490,6 +2646,7 @@ export default function App() {
             setActiveHoleIdx={setActiveHoleIdx}
             playingAsPlayer={playingAsPlayer}
             isCaptainsChoiceRound={isCaptainsChoiceRound}
+            isGroupScrambleRound={isGroupScrambleRound}
             selectedMatchGroup={selectedMatchGroup}
             scorecardFilter={scorecardFilter}
             setScorecardFilter={setScorecardFilter}

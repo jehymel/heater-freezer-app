@@ -38,6 +38,18 @@ export const ROUND_FORMATS = [
     defaultPoints: 1,
   },
   {
+    id: 'group_scramble',
+    label: 'Group Scramble (Low Group)',
+    shortLabel: 'Group Scramble',
+    mode: 'group_scramble',
+    scoring: 'stroke',
+    isScramble: true,
+    isGroupScramble: true,
+    allowIndividual: false,
+    defaultCountsForIndividual: false,
+    defaultPoints: 0,
+  },
+  {
     id: 'singles_match',
     label: 'Individual 1v1 (Match)',
     shortLabel: '1v1 Match',
@@ -121,7 +133,11 @@ export function getScrambleTeamHandicap(hcps = []) {
   const valid = hcps.map((h) => Number(h) || 0).sort((a, b) => a - b);
   if (valid.length === 0) return 0;
   if (valid.length === 1) return Math.round(valid[0] * 0.5);
-  return Math.round(valid[0] * 0.35 + valid[1] * 0.15);
+  if (valid.length === 2) return Math.round(valid[0] * 0.35 + valid[1] * 0.15);
+  if (valid.length === 3) return Math.round(valid[0] * 0.2 + valid[1] * 0.15 + valid[2] * 0.1);
+  return Math.round(
+    valid[0] * 0.25 + valid[1] * 0.2 + valid[2] * 0.15 + valid[3] * 0.1
+  );
 }
 
 function getHoleGross(playerScores, holeIndex) {
@@ -243,6 +259,9 @@ export function evaluateMatch(match, formatId, context) {
     return netScores.length > 0 ? Math.min(...netScores) : null;
   };
 
+  let closedOutLead = null;
+  let closedOutHolesRemaining = null;
+
   for (let i = 0; i < 18; i++) {
     const par = getHolePar(holes, i);
     const si = getHoleStrokeIndex(holes, i);
@@ -265,6 +284,15 @@ export function evaluateMatch(match, formatId, context) {
       } else {
         winner = 'TIE';
       }
+
+      if (format.scoring === 'match' && closedOutLead === null) {
+        const runningLead = sideAHolesWon - sideBHolesWon;
+        const remainingAfterHole = 18 - holesPlayed;
+        if (Math.abs(runningLead) > remainingAfterHole && remainingAfterHole > 0) {
+          closedOutLead = runningLead;
+          closedOutHolesRemaining = remainingAfterHole;
+        }
+      }
     }
 
     holeResults.push({
@@ -283,22 +311,29 @@ export function evaluateMatch(match, formatId, context) {
   let statusText = 'Not started';
 
   if (format.scoring === 'match') {
-    sideALead = sideAHolesWon - sideBHolesWon;
-    const absLead = Math.abs(sideALead);
-    isComplete = holesPlayed === 18 || absLead > holesRemaining;
-
-    if (holesPlayed === 0) {
-      statusText = 'Not started';
-    } else if (sideALead === 0) {
-      statusText = holesPlayed === 18 ? 'A/S (Final)' : 'AS';
+    if (closedOutLead !== null) {
+      sideALead = closedOutLead;
+      isComplete = true;
+      const leader = closedOutLead > 0 ? 'A' : 'B';
+      statusText = `${leader} ${Math.abs(closedOutLead)} & ${closedOutHolesRemaining}`;
     } else {
-      const leader = sideALead > 0 ? 'A' : 'B';
-      if (absLead > holesRemaining && holesRemaining > 0) {
-        statusText = `${leader} ${absLead} & ${holesRemaining}`;
-      } else if (holesPlayed === 18) {
-        statusText = `${leader} ${absLead} UP (Final)`;
+      sideALead = sideAHolesWon - sideBHolesWon;
+      const absLead = Math.abs(sideALead);
+      isComplete = holesPlayed === 18 || absLead > holesRemaining;
+
+      if (holesPlayed === 0) {
+        statusText = 'Not started';
+      } else if (sideALead === 0) {
+        statusText = holesPlayed === 18 ? 'A/S (Final)' : 'AS';
       } else {
-        statusText = `${leader} ${absLead} UP`;
+        const leader = sideALead > 0 ? 'A' : 'B';
+        if (absLead > holesRemaining && holesRemaining > 0) {
+          statusText = `${leader} ${absLead} & ${holesRemaining}`;
+        } else if (holesPlayed === 18) {
+          statusText = `${leader} ${absLead} UP (Final)`;
+        } else {
+          statusText = `${leader} ${absLead} UP`;
+        }
       }
     }
   } else {
@@ -360,6 +395,198 @@ export function evaluateMatch(match, formatId, context) {
 }
 
 /**
+ * Evaluates a single scramble squad (2, 3, or 4 golfers) across 18 holes using USGA team handicap allowances.
+ */
+function evaluateScrambleSquad(
+  { entryKey, groupId, groupName, teeTime, sideKey, displayName, playerIds, explicitTeamId },
+  context
+) {
+  const {
+    playersById = {},
+    scoresByPlayerId = {},
+    holes = [],
+    course = null,
+    useNet = true,
+    useCourseHandicap = true,
+  } = context || {};
+
+  const teamId = inferSideTeamId(playerIds, playersById, explicitTeamId);
+  const courseHcps = playerIds.map((pid) =>
+    getPlayerCourseHandicap(playersById, pid, course, holes, useCourseHandicap)
+  );
+  const scrambleHcp = useNet ? getScrambleTeamHandicap(courseHcps) : 0;
+
+  const holeResults = [];
+  let holesPlayed = 0;
+  let grossTotal = 0;
+  let netTotal = 0;
+  let parPlayed = 0;
+
+  for (let i = 0; i < 18; i++) {
+    const par = getHolePar(holes, i);
+    const si = getHoleStrokeIndex(holes, i);
+    const grossVals = playerIds
+      .map((pid) => getHoleGross(scoresByPlayerId[pid], i))
+      .filter((v) => v !== null);
+
+    let gross = null;
+    let net = null;
+    const strokes = useNet ? getStrokesForHole(scrambleHcp, si) : 0;
+    if (grossVals.length > 0) {
+      gross = Math.min(...grossVals);
+      net = gross - strokes;
+      holesPlayed += 1;
+      grossTotal += gross;
+      netTotal += net;
+      parPlayed += par;
+    }
+
+    holeResults.push({
+      holeNumber: i + 1,
+      par,
+      strokeIndex: si,
+      strokes,
+      gross,
+      net,
+    });
+  }
+
+  return {
+    entryKey: entryKey || groupId || '',
+    groupId: groupId || '',
+    groupName: groupName || 'Group',
+    displayName: displayName || groupName || 'Group',
+    sideKey: sideKey || 'all',
+    teeTime: teeTime || '',
+    playerIds,
+    teamId,
+    scrambleHcp,
+    holesPlayed,
+    isComplete: holesPlayed === 18,
+    grossTotal: holesPlayed > 0 ? grossTotal : null,
+    grossToPar: holesPlayed > 0 ? grossTotal - parPlayed : null,
+    netTotal: holesPlayed > 0 ? netTotal : null,
+    netToPar: holesPlayed > 0 ? netTotal - parPlayed : null,
+    holeResults,
+  };
+}
+
+/**
+ * Evaluates all competing scramble team entries inside a tee-time group:
+ * - In 2-person scramble (or when both sideA & sideB are populated), evaluates up to TWO 2-person teams playing together in the foursome.
+ * - In 3- or 4-person scramble, evaluates the entire group as ONE scramble team.
+ */
+export function evaluateGroupScrambleEntries(group, context) {
+  const { playersById = {}, scrambleGroupSize = 4 } = context || {};
+  const groupId = group?.id || '';
+  const groupName = group?.name || 'Group';
+  const teeTime = group?.teeTime || '';
+
+  const sideA = [];
+  const sideB = [];
+  let sideATeamId = '';
+  let sideBTeamId = '';
+
+  (group?.matches || []).forEach((m) => {
+    if (!sideATeamId && m.sideATeamId) sideATeamId = m.sideATeamId;
+    if (!sideBTeamId && m.sideBTeamId) sideBTeamId = m.sideBTeamId;
+    (m.sideA || []).forEach((pid) => {
+      if (pid && !sideA.includes(pid)) sideA.push(pid);
+    });
+    (m.sideB || []).forEach((pid) => {
+      if (pid && !sideB.includes(pid)) sideB.push(pid);
+    });
+  });
+
+  const isTwoPersonMode = Number(scrambleGroupSize) === 2 || (sideA.length > 0 && sideB.length > 0);
+  const firstNamesOf = (ids) =>
+    ids
+      .map((pid) => (playersById[pid]?.name || '').trim().split(/\s+/)[0])
+      .filter(Boolean)
+      .join(' & ');
+
+  if (isTwoPersonMode) {
+    const entries = [];
+    if (sideA.length > 0) {
+      entries.push(
+        evaluateScrambleSquad(
+          {
+            entryKey: `${groupId}-a`,
+            groupId,
+            groupName,
+            teeTime,
+            sideKey: 'A',
+            displayName: firstNamesOf(sideA) || `${groupName} · Team 1`,
+            playerIds: sideA,
+            explicitTeamId: sideATeamId,
+          },
+          context
+        )
+      );
+    }
+    if (sideB.length > 0) {
+      entries.push(
+        evaluateScrambleSquad(
+          {
+            entryKey: `${groupId}-b`,
+            groupId,
+            groupName,
+            teeTime,
+            sideKey: 'B',
+            displayName: firstNamesOf(sideB) || `${groupName} · Team 2`,
+            playerIds: sideB,
+            explicitTeamId: sideBTeamId,
+          },
+          context
+        )
+      );
+    }
+    if (entries.length === 0) {
+      entries.push(
+        evaluateScrambleSquad(
+          {
+            entryKey: `${groupId}-a`,
+            groupId,
+            groupName,
+            teeTime,
+            sideKey: 'A',
+            displayName: `${groupName} · Team 1`,
+            playerIds: [],
+            explicitTeamId: sideATeamId,
+          },
+          context
+        )
+      );
+    }
+    return entries;
+  }
+
+  const combined = [...sideA, ...sideB.filter((pid) => !sideA.includes(pid))];
+  return [
+    evaluateScrambleSquad(
+      {
+        entryKey: groupId,
+        groupId,
+        groupName,
+        teeTime,
+        sideKey: 'all',
+        displayName: groupName,
+        playerIds: combined,
+        explicitTeamId: sideATeamId,
+      },
+      context
+    ),
+  ];
+}
+
+/**
+ * Evaluates a single Group Scramble squad (backwards-compatible wrapper).
+ */
+export function evaluateGroupScramble(group, context) {
+  return evaluateGroupScrambleEntries(group, context)[0];
+}
+
+/**
  * Summarizes every group and match in a round.
  */
 export function summarizeRound(round, context) {
@@ -370,6 +597,74 @@ export function summarizeRound(round, context) {
   let completedMatches = 0;
   let totalMatches = 0;
   const pointsByTeamId = {};
+
+  if (format.isGroupScramble) {
+    const useNet = round?.useNet !== false;
+    const scrambleGroupSize = [2, 3, 4].includes(Number(round?.scrambleGroupSize))
+      ? Number(round.scrambleGroupSize)
+      : 4;
+    const allScrambleEntries = [];
+
+    const evaluatedGroups = groups.map((group, idx) => {
+      const normalizedGroup = {
+        ...group,
+        id: group.id || `group-${idx + 1}`,
+        name: group.name || `Group ${idx + 1}`,
+      };
+      const scrambleResults = evaluateGroupScrambleEntries(normalizedGroup, {
+        ...context,
+        useNet,
+        scrambleGroupSize,
+      });
+      scrambleResults.forEach((sr) => {
+        totalMatches += 1;
+        if (sr.isComplete) completedMatches += 1;
+        allScrambleEntries.push(sr);
+      });
+      return {
+        ...normalizedGroup,
+        evaluatedMatches: [],
+        scrambleResults,
+        scrambleResult: scrambleResults[0] || null,
+      };
+    });
+
+    const sortedScramble = [...allScrambleEntries].sort((a, b) => {
+      if (a.holesPlayed === 0 && b.holesPlayed === 0) {
+        return a.displayName.localeCompare(b.displayName);
+      }
+      if (a.holesPlayed === 0) return 1;
+      if (b.holesPlayed === 0) return -1;
+      const aMetric = useNet ? a.netToPar : a.grossToPar;
+      const bMetric = useNet ? b.netToPar : b.grossToPar;
+      if (aMetric !== bMetric) return aMetric - bMetric;
+      const aTot = useNet ? a.netTotal : a.grossTotal;
+      const bTot = useNet ? b.netTotal : b.grossTotal;
+      if (aTot !== bTot) return aTot - bTot;
+      return a.displayName.localeCompare(b.displayName);
+    });
+
+    const metricFor = (g) => (g.holesPlayed === 0 ? null : useNet ? g.netToPar : g.grossToPar);
+    const groupScrambleStandings = sortedScramble.map((g) => {
+      const val = metricFor(g);
+      if (val === null) return { ...g, rankLabel: '–', rankNum: 999 };
+      const firstIdx = sortedScramble.findIndex((x) => metricFor(x) === val);
+      const countSame = sortedScramble.filter((x) => metricFor(x) === val).length;
+      const rankNum = firstIdx + 1;
+      return { ...g, rankLabel: countSame > 1 ? `T${rankNum}` : String(rankNum), rankNum };
+    });
+
+    return {
+      format,
+      teamAPoints: 0,
+      teamBPoints: 0,
+      pointsByTeamId,
+      completedMatches,
+      totalMatches,
+      groups: evaluatedGroups,
+      groupScrambleStandings,
+    };
+  }
 
   const evaluatedGroups = groups.map((group) => {
     const evaluatedMatches = (group.matches || []).map((m) => {
@@ -406,6 +701,7 @@ export function summarizeRound(round, context) {
     completedMatches,
     totalMatches,
     groups: evaluatedGroups,
+    groupScrambleStandings: [],
   };
 }
 
@@ -474,7 +770,13 @@ export function createDefaultGroups(teamAIds = [], teamBIds = [], formatId = 'be
  * Generates default foursomes for any number of teams (2 big teams, teams of 4, teams of 2, or individual)
  * while guaranteeing at most Math.ceil(players.length / 4) groups so shuffling never spawns an extra group.
  */
-export function createDefaultGroupsForTeams(teams = [], players = [], formatId = 'best_ball_match', shuffle = false) {
+export function createDefaultGroupsForTeams(
+  teams = [],
+  players = [],
+  formatId = 'best_ball_match',
+  shuffle = false,
+  options = {}
+) {
   const shuffleList = (arr) => {
     const copy = [...arr];
     for (let i = copy.length - 1; i > 0; i--) {
@@ -486,10 +788,144 @@ export function createDefaultGroupsForTeams(teams = [], players = [], formatId =
 
   if (!Array.isArray(players) || players.length === 0) return [];
 
+  const getPid = (p) => p?.id ?? p?.playerId;
   const format = getFormatById(formatId);
   const defaultInd = Boolean(format.defaultCountsForIndividual);
   const targetGroups = Math.max(1, Math.ceil(players.length / 4));
   const maxSides = targetGroups * 2;
+
+  // Dedicated Group Scramble builder:
+  // - 2-Person Scramble: builds foursome Groups (Math.ceil(N/4)) with TWO 2-person teams playing together in each group (sideA & sideB)
+  // - 3-Person / 4-Person Scramble: each tee-time Group is one scramble team (sideA only, sideB empty)
+  // All tee-time groups are consistently named "Group 1", "Group 2", etc.
+  if (format.isGroupScramble) {
+    const teamSize = [2, 3, 4].includes(Number(options?.groupSize))
+      ? Number(options.groupSize)
+      : 4;
+
+    const populatedTeams = (teams || [])
+      .map((t) => ({
+        team: t,
+        memberIds: players.filter((p) => (p.teamId ?? p.team) === t?.id).map(getPid).filter(Boolean),
+      }))
+      .filter((entry) => entry.memberIds.length > 0);
+
+    const assignedSet = new Set(populatedTeams.flatMap((e) => e.memberIds));
+    const hasUnassigned = players.some((p) => !assignedSet.has(getPid(p)));
+
+    if (teamSize === 2) {
+      let pairs = [];
+      const canUseConfiguredPairs =
+        !shuffle &&
+        !hasUnassigned &&
+        populatedTeams.length > 0 &&
+        populatedTeams.every((e) => e.memberIds.length <= 2);
+
+      if (canUseConfiguredPairs) {
+        pairs = populatedTeams.map((e) => ({
+          playerIds: e.memberIds,
+          teamId: e.team.id,
+        }));
+      } else {
+        const ordered = shuffle ? shuffleList(players) : players;
+        for (let i = 0; i < ordered.length; i += 2) {
+          const slice = ordered.slice(i, i + 2);
+          pairs.push({
+            playerIds: slice.map(getPid).filter(Boolean),
+            teamId: slice[0]?.teamId ?? slice[0]?.team ?? '',
+          });
+        }
+      }
+
+      const foursomes = [];
+      for (let i = 0; i < pairs.length; i += 2) {
+        const gNum = foursomes.length + 1;
+        const pairA = pairs[i];
+        const pairB = pairs[i + 1] || null;
+        foursomes.push({
+          id: `group-${gNum}`,
+          name: `Group ${gNum}`,
+          teeTime: '',
+          matches: [
+            {
+              id: `g${gNum}-m1`,
+              sideA: pairA.playerIds,
+              sideB: pairB ? pairB.playerIds : [],
+              sideATeamId: pairA.teamId || '',
+              sideBTeamId: pairB ? pairB.teamId || '' : '',
+              pointsValue: 0,
+              countsForIndividual: false,
+            },
+          ],
+        });
+      }
+      return foursomes;
+    }
+
+    const scrambleTargetGroups = Math.max(1, Math.ceil(players.length / teamSize));
+    const canMapTeamsDirectly =
+      !shuffle &&
+      !hasUnassigned &&
+      populatedTeams.length === scrambleTargetGroups &&
+      populatedTeams.every((e) => e.memberIds.length <= teamSize);
+
+    if (canMapTeamsDirectly) {
+      return populatedTeams.map((entry, idx) => {
+        const gNum = idx + 1;
+        return {
+          id: `group-${gNum}`,
+          name: `Group ${gNum}`,
+          teeTime: '',
+          matches: [
+            {
+              id: `g${gNum}-m1`,
+              sideA: entry.memberIds,
+              sideB: [],
+              sideATeamId: entry.team.id,
+              sideBTeamId: '',
+              pointsValue: 0,
+              countsForIndividual: false,
+            },
+          ],
+        };
+      });
+    }
+
+    const orderedIds = (shuffle ? shuffleList(players) : players).map(getPid).filter(Boolean);
+    const chunks = Array.from({ length: scrambleTargetGroups }, () => []);
+    const baseSize = Math.floor(orderedIds.length / scrambleTargetGroups);
+    const extras = orderedIds.length % scrambleTargetGroups;
+    let cursor = 0;
+    for (let g = 0; g < scrambleTargetGroups; g++) {
+      const size = baseSize + (g < extras ? 1 : 0);
+      chunks[g] = orderedIds.slice(cursor, cursor + size);
+      cursor += size;
+    }
+
+    return chunks.map((memberIds, idx) => {
+      const gNum = idx + 1;
+      const inferredTeamId =
+        memberIds.length > 0
+          ? players.find((p) => getPid(p) === memberIds[0])?.teamId || ''
+          : '';
+      return {
+        id: `group-${gNum}`,
+        name: `Group ${gNum}`,
+        teeTime: '',
+        matches: [
+          {
+            id: `g${gNum}-m1`,
+            sideA: memberIds,
+            sideB: [],
+            sideATeamId: inferredTeamId,
+            sideBTeamId: '',
+            pointsValue: 0,
+            countsForIndividual: false,
+          },
+        ],
+      };
+    });
+  }
 
   // 1. Group active players by team (ignoring empty teams)
   const buckets = [];
@@ -499,7 +935,8 @@ export function createDefaultGroupsForTeams(teams = [], players = [], formatId =
     if (!t?.id) return;
     const members = players
       .filter((p) => (p.teamId ?? p.team) === t.id)
-      .map((p) => p.id);
+      .map(getPid)
+      .filter(Boolean);
     if (members.length > 0) {
       members.forEach((id) => assignedIds.add(id));
       buckets.push({
@@ -510,8 +947,9 @@ export function createDefaultGroupsForTeams(teams = [], players = [], formatId =
   });
 
   const unassigned = players
-    .filter((p) => !assignedIds.has(p.id))
-    .map((p) => p.id);
+    .filter((p) => !assignedIds.has(getPid(p)))
+    .map(getPid)
+    .filter(Boolean);
 
   // If no players belong to a configured team (e.g. Individual mode), split evenly across two virtual sides
   if (buckets.length === 0) {
@@ -760,6 +1198,20 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
   let totalQualifyingMatches = 0;
   const qualifyingRoundNames = [];
   const roundBreakdowns = [];
+  const groupScrambleByKey = {};
+  const fallbackGroupColors = ['#8B1E24', '#0F2942', '#0B3D2E', '#B45309', '#0F766E', '#3730A3'];
+
+  const isTeamOnlyEvent =
+    Array.isArray(rounds) &&
+    rounds.length > 0 &&
+    rounds.every((r) => getFormatById(r?.format).allowIndividual === false);
+  const isGroupScrambleEvent =
+    Array.isArray(rounds) &&
+    rounds.length > 0 &&
+    rounds.every((r) => Boolean(getFormatById(r?.format).isGroupScramble));
+  const hasGroupScrambleRound =
+    Array.isArray(rounds) &&
+    rounds.some((r) => Boolean(getFormatById(r?.format).isGroupScramble));
 
   (rounds || []).forEach((round, rIdx) => {
     const rId = round?.id ?? String(rIdx);
@@ -776,6 +1228,59 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       useNet,
       useCourseHandicap,
     });
+
+    if (rSummary.format.isGroupScramble) {
+      let entryCounter = 0;
+      (rSummary.groups || []).forEach((grp, gIdx) => {
+        const entries =
+          Array.isArray(grp.scrambleResults) && grp.scrambleResults.length > 0
+            ? grp.scrambleResults
+            : grp.scrambleResult
+            ? [grp.scrambleResult]
+            : [];
+        entries.forEach((sr) => {
+          const sortedMembersKey =
+            sr.playerIds && sr.playerIds.length > 0
+              ? [...sr.playerIds].sort().join('|')
+              : '';
+          const key = sortedMembersKey || sr.entryKey || sr.groupId || `group-${gIdx + 1}-${entryCounter}`;
+          const matchedTeam = sr.teamId ? teamStatsById[sr.teamId] : null;
+          const isPairTeam = sr.sideKey === 'A' || sr.sideKey === 'B';
+          if (!groupScrambleByKey[key]) {
+            groupScrambleByKey[key] = {
+              groupId: key,
+              teeGroupId: sr.groupId || `group-${gIdx + 1}`,
+              groupName: sr.groupName || `Group ${gIdx + 1}`,
+              teeTime: sr.teeTime || '',
+              isPairTeam,
+              name: sr.displayName || sr.groupName || `Group ${gIdx + 1}`,
+              color:
+                matchedTeam?.color ||
+                fallbackGroupColors[entryCounter % fallbackGroupColors.length],
+              members: sr.playerIds.map((pid) => playersById[pid]).filter(Boolean),
+              scrambleHcp: sr.scrambleHcp,
+              holesPlayed: 0,
+              grossTotal: 0,
+              grossToPar: 0,
+              netTotal: 0,
+              netToPar: 0,
+            };
+          }
+          entryCounter += 1;
+          const agg = groupScrambleByKey[key];
+          agg.scrambleHcp = sr.scrambleHcp;
+          agg.groupName = sr.groupName || agg.groupName;
+          agg.teeTime = sr.teeTime || agg.teeTime;
+          if (sr.holesPlayed > 0) {
+            agg.holesPlayed += sr.holesPlayed;
+            agg.grossTotal += sr.grossTotal;
+            agg.grossToPar += sr.grossToPar;
+            agg.netTotal += sr.netTotal;
+            agg.netToPar += sr.netToPar;
+          }
+        });
+      });
+    }
 
     teamATotalPoints += rSummary.teamAPoints;
     teamBTotalPoints += rSummary.teamBPoints;
@@ -946,11 +1451,25 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
     return a.name.localeCompare(b.name);
   });
 
+  const groupScrambleStandings = Object.values(groupScrambleByKey).sort((a, b) => {
+    if (a.holesPlayed === 0 && b.holesPlayed === 0) return a.name.localeCompare(b.name);
+    if (a.holesPlayed === 0) return 1;
+    if (b.holesPlayed === 0) return -1;
+    if (a.netToPar !== b.netToPar) return a.netToPar - b.netToPar;
+    if (a.netTotal !== b.netTotal) return a.netTotal - b.netTotal;
+    if (a.grossToPar !== b.grossToPar) return a.grossToPar - b.grossToPar;
+    return a.name.localeCompare(b.name);
+  });
+
   return {
     teamATotalPoints,
     teamBTotalPoints,
     teamStandingsByPoints,
     teamStandingsByNet,
+    groupScrambleStandings,
+    isTeamOnlyEvent,
+    isGroupScrambleEvent,
+    hasGroupScrambleRound,
     roundBreakdowns,
     totalQualifyingMatches,
     qualifyingRoundNames,

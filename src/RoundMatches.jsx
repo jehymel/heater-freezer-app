@@ -2,7 +2,7 @@
 // Per-round format selector, multi-team foursome/pairing builder, USGA Course Handicap support,
 // Individual Championship toggles, live match scoreboard, and clean read-only Spectator Mode.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -39,13 +39,14 @@ function formatPoints(pts) {
   return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }
 
-// Preserves existing foursomes when switching between 2v2 and 1v1 formats.
-function convertGroupsForFormat(existingGroups, nextFormatId) {
+// Preserves existing groups when switching between 2v2, 1v1, and 2/3/4-person Group Scramble formats.
+function convertGroupsForFormat(existingGroups, nextFormatId, scrambleGroupSize = 4) {
   const nextFormat = getFormatById(nextFormatId);
   if (!Array.isArray(existingGroups) || existingGroups.length === 0) return [];
   const defaultInd = Boolean(nextFormat.defaultCountsForIndividual);
+  const result = [];
 
-  return existingGroups.map((group, gIdx) => {
+  existingGroups.forEach((group, gIdx) => {
     const allA = [];
     const allB = [];
     let sideATeamId = '';
@@ -61,15 +62,60 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
       });
     });
 
+    if (nextFormat.isGroupScramble) {
+      if (scrambleGroupSize === 2) {
+        const pairA =
+          allB.length === 0 && allA.length > 2 ? allA.slice(0, 2) : allA.slice(0, 2);
+        const pairB =
+          allB.length === 0 && allA.length > 2 ? allA.slice(2, 4) : allB.slice(0, 2);
+        result.push({
+          ...group,
+          matches: [
+            {
+              id: `${group.id || `g${gIdx + 1}`}-m1`,
+              sideA: pairA,
+              sideB: pairB,
+              sideATeamId,
+              sideBTeamId,
+              pointsValue: 0,
+              countsForIndividual: false,
+            },
+          ],
+        });
+        return;
+      }
+
+      const combined = [...allA, ...allB.filter((id) => !allA.includes(id))].slice(0, 4);
+      result.push({
+        ...group,
+        matches: [
+          {
+            id: `${group.id || `g${gIdx + 1}`}-m1`,
+            sideA: combined,
+            sideB: [],
+            sideATeamId,
+            sideBTeamId: '',
+            pointsValue: 0,
+            countsForIndividual: false,
+          },
+        ],
+      });
+      return;
+    }
+
+    // If coming from a Group Scramble (all players in allA, allB empty), split across Side A & Side B
+    const normA = allB.length === 0 && allA.length > 2 ? allA.slice(0, 2) : allA;
+    const normB = allB.length === 0 && allA.length > 2 ? allA.slice(2, 4) : allB;
+
     if (nextFormat.mode === 'singles_1v1') {
-      const pairCount = Math.max(2, allA.length, allB.length);
+      const pairCount = Math.max(2, normA.length, normB.length);
       const matches = [];
       for (let i = 0; i < pairCount; i++) {
-        if (i < 2 || allA[i] || allB[i]) {
+        if (i < 2 || normA[i] || normB[i]) {
           matches.push({
             id: `${group.id || `g${gIdx + 1}`}-m${i + 1}`,
-            sideA: allA[i] ? [allA[i]] : [],
-            sideB: allB[i] ? [allB[i]] : [],
+            sideA: normA[i] ? [normA[i]] : [],
+            sideB: normB[i] ? [normB[i]] : [],
             sideATeamId,
             sideBTeamId,
             pointsValue: nextFormat.defaultPoints,
@@ -77,24 +123,27 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
           });
         }
       }
-      return { ...group, matches };
+      result.push({ ...group, matches });
+      return;
     }
 
-    return {
+    result.push({
       ...group,
       matches: [
         {
           id: `${group.id || `g${gIdx + 1}`}-m1`,
-          sideA: allA.slice(0, 2),
-          sideB: allB.slice(0, 2),
+          sideA: normA.slice(0, 2),
+          sideB: normB.slice(0, 2),
           sideATeamId,
           sideBTeamId,
           pointsValue: nextFormat.defaultPoints,
           countsForIndividual: defaultInd,
         },
       ],
-    };
+    });
   });
+
+  return result;
 }
 
 export default function RoundMatches({
@@ -115,9 +164,17 @@ export default function RoundMatches({
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [expandedMatches, setExpandedMatches] = useState({});
+  const [pendingBulkAction, setPendingBulkAction] = useState(null); // 'shuffle' | 'autobuild' | null
+
+  useEffect(() => {
+    setPendingBulkAction(null);
+  }, [round?.id, isEditing]);
 
   const activeFormatId = round?.format || 'best_ball_match';
   const activeFormat = getFormatById(activeFormatId);
+  const scrambleGroupSize = [2, 3, 4].includes(Number(round?.scrambleGroupSize))
+    ? Number(round.scrambleGroupSize)
+    : 4;
   const useNet = round?.useNet !== false;
   const strokesOffLowMan = Boolean(round?.strokesOffLowMan);
   const groups = Array.isArray(round?.groups) ? round.groups : [];
@@ -223,6 +280,7 @@ export default function RoundMatches({
     if (typeof onUpdateRound !== 'function') return;
     onUpdateRound({
       format: activeFormatId,
+      scrambleGroupSize,
       useNet,
       strokesOffLowMan,
       groups,
@@ -233,19 +291,66 @@ export default function RoundMatches({
   const handleFormatChange = (nextFormatId) => {
     const nextGroups =
       groups.length > 0
-        ? convertGroupsForFormat(groups, nextFormatId)
-        : createDefaultGroupsForTeams(effectiveTeams, players, nextFormatId, false);
+        ? convertGroupsForFormat(groups, nextFormatId, scrambleGroupSize)
+        : createDefaultGroupsForTeams(effectiveTeams, players, nextFormatId, false, {
+            groupSize: scrambleGroupSize,
+          });
     commitRoundPatch({ format: nextFormatId, groups: nextGroups });
   };
 
+  const hasRecordedScores = useMemo(() => {
+    return Object.values(scoresByPlayerId || {}).some((arr) => {
+      if (Array.isArray(arr)) return arr.some((v) => typeof v === 'number' && v > 0);
+      if (arr && typeof arr === 'object') {
+        return Object.values(arr).some((v) => typeof v === 'number' && v > 0);
+      }
+      return false;
+    });
+  }, [scoresByPlayerId]);
+
+  const isRoundProtected =
+    groups.length > 0 &&
+    (round?.status === 'live' || round?.status === 'completed' || hasRecordedScores);
+
+  const handleScrambleSizeChange = (nextSize) => {
+    const cleanSize = [2, 3, 4].includes(Number(nextSize)) ? Number(nextSize) : 4;
+    const nextGroups =
+      groups.length > 0
+        ? convertGroupsForFormat(groups, activeFormatId, cleanSize)
+        : groups;
+    commitRoundPatch({ scrambleGroupSize: cleanSize, groups: nextGroups });
+  };
+
+  const runAutoGenerate = (shuffle = false, overrideSize = null) => {
+    const targetSize = [2, 3, 4].includes(Number(overrideSize))
+      ? Number(overrideSize)
+      : scrambleGroupSize;
+    const nextGroups = createDefaultGroupsForTeams(
+      effectiveTeams,
+      players,
+      activeFormatId,
+      shuffle,
+      { groupSize: targetSize }
+    );
+    const mergedGroups = nextGroups.map((g, idx) => {
+      const prevName = groups[idx]?.name?.trim() || '';
+      const keepPrevName = prevName && !/^(Team|Group)\s*\d+$/i.test(prevName);
+      return {
+        ...g,
+        name: keepPrevName ? prevName : g.name,
+        teeTime: groups[idx]?.teeTime || g.teeTime,
+      };
+    });
+    setPendingBulkAction(null);
+    commitRoundPatch({ scrambleGroupSize: targetSize, groups: mergedGroups });
+  };
+
   const handleAutoGenerate = (shuffle = false) => {
-    const nextGroups = createDefaultGroupsForTeams(effectiveTeams, players, activeFormatId, shuffle);
-    const mergedGroups = nextGroups.map((g, idx) => ({
-      ...g,
-      name: groups[idx]?.name || g.name,
-      teeTime: groups[idx]?.teeTime || g.teeTime,
-    }));
-    commitRoundPatch({ groups: mergedGroups });
+    if (isRoundProtected) {
+      setPendingBulkAction(shuffle ? 'shuffle' : 'autobuild');
+      return;
+    }
+    runAutoGenerate(shuffle);
   };
 
   const handleAddGroup = () => {
@@ -300,7 +405,13 @@ export default function RoundMatches({
   };
 
   const handleMatchPlayerChange = (groupIdx, matchIdx, sideKey, slotIdx, playerId) => {
-    const slots = activeFormat.mode === 'singles_1v1' ? 1 : 2;
+    const slots = activeFormat.isGroupScramble
+      ? scrambleGroupSize === 2
+        ? 2
+        : 4
+      : activeFormat.mode === 'singles_1v1'
+      ? 1
+      : 2;
     const teamKey = sideKey === 'sideA' ? 'sideATeamId' : 'sideBTeamId';
     const updated = groups.map((g, gi) => {
       if (gi !== groupIdx) return g;
@@ -504,8 +615,28 @@ export default function RoundMatches({
           </div>
         </div>
 
-        {/* Team Points Strip */}
-        {isMultiTeam ? (
+        {/* Team Points Strip or Group Scramble Leader Strip */}
+        {activeFormat.isGroupScramble ? (
+          <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="font-semibold text-stone-800">
+              {(() => {
+                const top = (summary.groupScrambleStandings || [])[0];
+                if (!top || top.holesPlayed === 0) return 'Low Team Overall · Awaiting scores';
+                const leaders = summary.groupScrambleStandings.filter((g) => g.rankNum === 1);
+                const toPar = useNet ? top.netToPar : top.grossToPar;
+                const modeLbl = useNet ? 'Net' : 'Gross';
+                return leaders.length > 1
+                  ? `Tied for 1st: ${leaders.map((g) => g.displayName || g.groupName).join(' & ')} (${formatToPar(toPar)} ${modeLbl})`
+                  : `Leader: ${top.displayName || top.groupName} (${formatToPar(toPar)} ${modeLbl})`;
+              })()}
+            </div>
+            <span className="text-[11px] font-semibold text-stone-500 shrink-0">
+              {(summary.groupScrambleStandings || []).length}{' '}
+              {(summary.groupScrambleStandings || []).length === 1 ? 'Team' : 'Teams'} ·{' '}
+              {summary.groups.length} {summary.groups.length === 1 ? 'Group' : 'Groups'} · Team Champion Only
+            </span>
+          </div>
+        ) : isMultiTeam ? (
           <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               {effectiveTeams.map((t) => {
@@ -590,7 +721,9 @@ export default function RoundMatches({
                   >
                     <div className="font-semibold">{fmt.label}</div>
                     <div className={`text-[11px] mt-0.5 ${selected ? theme.formatSubActive : 'text-stone-500'}`}>
-                      {fmt.mode === 'singles_1v1'
+                      {fmt.isGroupScramble
+                        ? '2, 3, or 4-Person Scramble · Low team overall'
+                        : fmt.mode === 'singles_1v1'
                         ? '1v1 Singles · 2 matches / group'
                         : fmt.isScramble
                         ? '2v2 Team Only · 2 pair scorecards'
@@ -613,6 +746,31 @@ export default function RoundMatches({
               <span className="font-medium">Use Net Handicaps</span>
             </label>
 
+            {activeFormat.isGroupScramble && (
+              <div className="inline-flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-stone-600">Team Size:</span>
+                <div className="inline-flex rounded-lg border border-stone-300 bg-white overflow-hidden">
+                  {[2, 3, 4].map((sz) => {
+                    const active = scrambleGroupSize === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => handleScrambleSizeChange(sz)}
+                        className={`px-2.5 py-1 text-xs font-bold transition-colors ${
+                          active
+                            ? `${theme.solidBtn}`
+                            : 'text-stone-600 hover:bg-stone-100'
+                        }`}
+                      >
+                        {sz}-Person
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {useNet && !activeFormat.isScramble && (
               <label className="inline-flex items-center gap-2 text-sm text-stone-800 cursor-pointer">
                 <input
@@ -627,7 +785,11 @@ export default function RoundMatches({
 
             {useNet && activeFormat.isScramble && (
               <span className="text-xs text-stone-600">
-                Captain&apos;s Choice uses USGA 35% low + 15% high Course Handicap (Team Cup only).
+                {activeFormat.isGroupScramble
+                  ? scrambleGroupSize === 2
+                    ? '2-Person Scramble plays in foursomes (2 teams per group) · USGA 35%/15% allowance · Low Team Overall.'
+                    : 'Group Scramble uses USGA team allowance (35%/15% for 2-man, 20%/15%/10% for 3-man, 25%/20%/15%/10% for 4-man) · Team Champion only.'
+                  : "Captain's Choice uses USGA 35% low + 15% high Course Handicap (Team Cup only)."}
               </span>
             )}
           </div>
@@ -638,7 +800,10 @@ export default function RoundMatches({
               onClick={() => handleAutoGenerate(false)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg ${theme.solidBtn} text-xs font-semibold`}
             >
-              <Users className="w-3.5 h-3.5" /> Auto-Build Foursomes
+              <Users className="w-3.5 h-3.5" />{' '}
+              {activeFormat.isGroupScramble && scrambleGroupSize === 3
+                ? 'Auto-Build Threesomes'
+                : 'Auto-Build Foursomes'}
             </button>
             <button
               type="button"
@@ -673,6 +838,43 @@ export default function RoundMatches({
               </>
             )}
           </div>
+
+          {pendingBulkAction && (
+            <div className="rounded-xl bg-red-50 border border-red-300 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-red-900">
+              <div className="flex items-start gap-2 flex-1 min-w-[200px]">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+                <span>
+                  <strong>
+                    {round?.status === 'live'
+                      ? 'This round is LIVE'
+                      : round?.status === 'completed'
+                      ? 'This round is Completed'
+                      : 'Scores are already recorded'}
+                    {hasRecordedScores && round?.status === 'live' ? ' with scores entered' : ''}.
+                  </strong>{' '}
+                  {pendingBulkAction === 'shuffle'
+                    ? 'Shuffling pairings will reassign golfers into new groups mid-round.'
+                    : 'Auto-building foursomes will replace the current groups.'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => runAutoGenerate(pendingBulkAction === 'shuffle')}
+                  className="px-3 py-1.5 rounded-lg bg-red-700 text-white font-bold hover:bg-red-800"
+                >
+                  {pendingBulkAction === 'shuffle' ? 'Yes, Shuffle Pairings' : 'Yes, Rebuild Groups'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingBulkAction(null)}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-900 font-bold hover:bg-red-100/60"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {duplicateIds.size > 0 && (
             <div className="flex items-start gap-2 rounded-lg bg-amber-100 border border-amber-300 px-3 py-2 text-xs text-amber-900">
@@ -724,6 +926,145 @@ export default function RoundMatches({
 
                 <div className="space-y-2.5">
                   {(group.matches || []).map((match, mIdx) => {
+                    if (activeFormat.isGroupScramble) {
+                      if (scrambleGroupSize === 2) {
+                        const pairAIds = (match.sideA || []).slice(0, 2);
+                        const pairBIds = (match.sideB || []).slice(0, 2);
+                        const pairAHcp = getScrambleTeamHandicap(
+                          pairAIds.map((pid) => getPlayerCH(playersById[pid]))
+                        );
+                        const pairBHcp = getScrambleTeamHandicap(
+                          pairBIds.map((pid) => getPlayerCH(playersById[pid]))
+                        );
+                        const renderScrambleSelect = (sideKey, slotIdx, currentVal) => {
+                          const isDuplicate = currentVal && duplicateIds.has(currentVal);
+                          return (
+                            <select
+                              key={`${sideKey}-${slotIdx}`}
+                              value={currentVal}
+                              onChange={(e) =>
+                                handleMatchPlayerChange(gIdx, mIdx, sideKey, slotIdx, e.target.value)
+                              }
+                              className={`w-full rounded-lg border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 ${theme.primaryFocusRing} ${
+                                isDuplicate ? 'border-amber-500 bg-amber-50' : 'border-stone-300'
+                              }`}
+                            >
+                              <option value="">-- Golfer {slotIdx + 1} --</option>
+                              {players.map((p) => {
+                                const assignedGroup = playerGroupMap[p.id];
+                                const takenElsewhere = Boolean(assignedGroup && p.id !== currentVal);
+                                return (
+                                  <option key={p.id} value={p.id} disabled={takenElsewhere}>
+                                    {p.name} (CH {getPlayerCH(p)})
+                                    {takenElsewhere ? ` · In ${assignedGroup}` : ''}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          );
+                        };
+                        return (
+                          <div
+                            key={match.id || mIdx}
+                            className="rounded-lg bg-stone-50 border border-stone-200/80 p-2.5 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-bold text-stone-700">
+                                Two 2-Person Scramble Teams (Playing Together)
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-stone-200 text-stone-600 font-semibold">
+                                Low Team Overall · Field
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1.5 rounded-lg bg-white border border-stone-200 p-2">
+                                <div className="flex items-center justify-between text-[11px] font-bold text-stone-700">
+                                  <span>Team 1</span>
+                                  {useNet && pairAIds.length > 0 && (
+                                    <span className="text-stone-500">Team HCP {pairAHcp}</span>
+                                  )}
+                                </div>
+                                {renderScrambleSelect('sideA', 0, pairAIds[0] || '')}
+                                {renderScrambleSelect('sideA', 1, pairAIds[1] || '')}
+                              </div>
+                              <div className="space-y-1.5 rounded-lg bg-white border border-stone-200 p-2">
+                                <div className="flex items-center justify-between text-[11px] font-bold text-stone-700">
+                                  <span>Team 2</span>
+                                  {useNet && pairBIds.length > 0 && (
+                                    <span className="text-stone-500">Team HCP {pairBHcp}</span>
+                                  )}
+                                </div>
+                                {renderScrambleSelect('sideB', 0, pairBIds[0] || '')}
+                                {renderScrambleSelect('sideB', 1, pairBIds[1] || '')}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      const squadIds = [
+                        ...(match.sideA || []),
+                        ...(match.sideB || []).filter((id) => !(match.sideA || []).includes(id)),
+                      ].slice(0, 4);
+                      const squadHcp = getScrambleTeamHandicap(
+                        squadIds.map((pid) => getPlayerCH(playersById[pid]))
+                      );
+                      const slotCount = Math.min(4, Math.max(scrambleGroupSize, squadIds.length));
+                      const slotIndices = Array.from({ length: slotCount }, (_, i) => i);
+                      return (
+                        <div
+                          key={match.id || mIdx}
+                          className="rounded-lg bg-stone-50 border border-stone-200/80 p-2.5 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-stone-700">
+                              Scramble Team ({scrambleGroupSize}-Person)
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {useNet && squadIds.length > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-white border border-stone-200 text-stone-700 font-semibold">
+                                  Team HCP {squadHcp}
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded bg-stone-200 text-stone-600 font-semibold">
+                                Low Team Overall
+                              </span>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {slotIndices.map((slotIdx) => {
+                              const currentVal = squadIds[slotIdx] || '';
+                              const isDuplicate = currentVal && duplicateIds.has(currentVal);
+                              return (
+                                <select
+                                  key={slotIdx}
+                                  value={currentVal}
+                                  onChange={(e) =>
+                                    handleMatchPlayerChange(gIdx, mIdx, 'sideA', slotIdx, e.target.value)
+                                  }
+                                  className={`w-full rounded-lg border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 ${theme.primaryFocusRing} ${
+                                    isDuplicate ? 'border-amber-500 bg-amber-50' : 'border-stone-300'
+                                  }`}
+                                >
+                                  <option value="">-- Golfer {slotIdx + 1} --</option>
+                                  {players.map((p) => {
+                                    const assignedGroup = playerGroupMap[p.id];
+                                    const takenElsewhere = Boolean(assignedGroup && p.id !== currentVal);
+                                    return (
+                                      <option key={p.id} value={p.id} disabled={takenElsewhere}>
+                                        {p.name} (CH {getPlayerCH(p)})
+                                        {takenElsewhere ? ` · In ${assignedGroup}` : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
                     const isSingles = activeFormat.mode === 'singles_1v1';
                     const sideATeam = resolveSideTeam(match.sideA, match.sideATeamId, teamA);
                     const sideBTeam = resolveSideTeam(match.sideB, match.sideBTeamId, teamB);
@@ -852,6 +1193,190 @@ export default function RoundMatches({
               <Plus className="w-4 h-4" /> Set Up Round Pairings
             </button>
           )}
+        </div>
+      ) : activeFormat.isGroupScramble ? (
+        <div className="space-y-3">
+          {(summary.groupScrambleStandings || []).map((sr, idx) => {
+            const rawGroup = groups.find((g) => g.id === sr.groupId) || groups[idx];
+            const expandKey = `scramble-${sr.entryKey || sr.groupId || idx}`;
+            const isExpanded = Boolean(expandedMatches[expandKey]);
+            const toPar = useNet ? sr.netToPar : sr.grossToPar;
+            const totalScore = useNet ? sr.netTotal : sr.grossTotal;
+            const groupTeam = sr.teamId ? teamsById[sr.teamId] : null;
+            const isPairEntry = sr.sideKey === 'A' || sr.sideKey === 'B';
+            const badgeColor =
+              sr.holesPlayed === 0
+                ? { backgroundColor: '#f5f5f4', color: '#57534e' }
+                : toPar < 0
+                ? { backgroundColor: '#b91c1c', color: '#ffffff' }
+                : toPar === 0
+                ? { backgroundColor: '#292524', color: '#ffffff' }
+                : { backgroundColor: '#e7e5e4', color: '#292524' };
+
+            return (
+              <div
+                key={expandKey}
+                className={`rounded-2xl border bg-white shadow-xs overflow-hidden ${
+                  sr.rankNum === 1 && sr.holesPlayed > 0 ? theme.primaryBorder : 'border-stone-200'
+                }`}
+              >
+                <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span className="w-6 h-6 rounded-full bg-white border border-stone-200 text-xs font-extrabold text-stone-700 inline-flex items-center justify-center shrink-0">
+                      {sr.rankLabel}
+                    </span>
+                    {groupTeam && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: groupTeam.color || '#8B1E24' }}
+                      />
+                    )}
+                    <span className="font-bold text-sm text-stone-800 truncate">
+                      {sr.displayName || sr.groupName}
+                    </span>
+                    {isPairEntry && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-600 bg-white px-2 py-0.5 rounded-full border border-stone-200 shrink-0">
+                        {sr.groupName}
+                        {sr.teeTime ? ` · ${sr.teeTime}` : ''}
+                      </span>
+                    )}
+                    {!isPairEntry && sr.teeTime && (
+                      <span className="inline-flex items-center gap-1 text-xs text-stone-500 bg-white px-2 py-0.5 rounded-full border border-stone-200 shrink-0">
+                        <Clock className="w-3 h-3" /> {sr.teeTime}
+                      </span>
+                    )}
+                  </div>
+
+                  {typeof onSelectGroupForScoring === 'function' && rawGroup && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectGroupForScoring(rawGroup)}
+                      className={`inline-flex items-center gap-1 text-xs font-semibold ${theme.softBtn} px-2.5 py-1 rounded-lg shrink-0`}
+                    >
+                      <Flag className="w-3 h-3" /> Score Group
+                    </button>
+                  )}
+                </div>
+
+                <div className="p-3.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleExpandMatch(expandKey)}
+                    className="w-full text-left"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-sm font-semibold text-stone-800 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          {sr.playerIds.length > 0 ? (
+                            sr.playerIds.map((pid, pIdx) => (
+                              <span key={pid}>
+                                {pIdx > 0 && <span className="text-stone-400 mr-1.5">·</span>}
+                                {playersById[pid]?.name || 'Unknown'}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="italic text-stone-400">No golfers assigned</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-stone-500">
+                          {useNet && sr.playerIds.length > 0 && <span>Team HCP {sr.scrambleHcp}</span>}
+                          {useNet && sr.playerIds.length > 0 && <span>·</span>}
+                          <span>
+                            {sr.holesPlayed === 0
+                              ? 'Not started'
+                              : sr.isComplete
+                              ? 'Final (18)'
+                              : `Thru ${sr.holesPlayed}`}
+                          </span>
+                          {sr.holesPlayed > 0 && useNet && (
+                            <>
+                              <span>·</span>
+                              <span>Gross {sr.grossTotal}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {sr.holesPlayed > 0 && (
+                          <span className="text-sm font-bold tabular-nums text-stone-700">
+                            {totalScore}
+                          </span>
+                        )}
+                        <span
+                          className="px-2.5 py-1 rounded-lg text-xs font-extrabold tabular-nums min-w-[44px] text-center"
+                          style={badgeColor}
+                        >
+                          {sr.holesPlayed > 0 ? formatToPar(toPar) : '–'}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4 text-stone-400" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-stone-400" />
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="mt-3 pt-3 border-t border-stone-100 space-y-2">
+                      {[0, 9].map((startIdx) => (
+                        <div key={startIdx} className="overflow-x-auto">
+                          <table className="w-full text-center text-[11px] border-collapse">
+                            <thead>
+                              <tr className="bg-stone-100 text-stone-600">
+                                <th className="py-1 px-1.5 text-left font-semibold w-14">
+                                  {startIdx === 0 ? 'Front' : 'Back'}
+                                </th>
+                                {sr.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                  <th key={h.holeNumber} className="py-1 px-1 font-semibold">
+                                    {h.holeNumber}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-100">
+                              <tr className="text-stone-400">
+                                <td className="py-1 px-1.5 text-left">Par</td>
+                                {sr.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                  <td key={h.holeNumber} className="py-1 px-1">
+                                    {h.par}
+                                  </td>
+                                ))}
+                              </tr>
+                              <tr>
+                                <td className="py-1 px-1.5 text-left font-semibold text-stone-700">Gross</td>
+                                {sr.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                  <td key={h.holeNumber} className="py-1 px-1 tabular-nums text-stone-800">
+                                    {h.gross ?? '-'}
+                                  </td>
+                                ))}
+                              </tr>
+                              {useNet && (
+                                <tr className="bg-stone-50/70">
+                                  <td className={`py-1 px-1.5 text-left font-bold ${theme.primaryText}`}>Net</td>
+                                  {sr.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    <td
+                                      key={h.holeNumber}
+                                      className={`py-1 px-1 tabular-nums font-bold ${
+                                        h.net !== null && h.net < h.par ? 'text-red-700' : theme.primaryText
+                                      }`}
+                                    >
+                                      {h.net ?? '-'}
+                                    </td>
+                                  ))}
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="space-y-3">

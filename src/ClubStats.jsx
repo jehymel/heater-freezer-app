@@ -338,9 +338,17 @@ export default function ClubStats({
         }
       });
 
-      // Individual Championship / Heater Jacket Winner
+      // Individual Championship / Heater Jacket Winner (skip team-only / group scramble events)
+      const isTeamOnlyChampion =
+        Boolean(ev.championSummary?.isTeamOnly) ||
+        Boolean(ev.teamOnlyChampion) ||
+        ev.championSummary?.winningTeamName === 'Team Scramble Champion' ||
+        ev.championSummary?.winningTeamName === 'Team Champion' ||
+        (Array.isArray(ev.rounds) &&
+          ev.rounds.length > 0 &&
+          ev.rounds.every((r) => r.format === 'group_scramble'));
       const winnerName = ev.championSummary?.winnerName?.trim();
-      if (winnerName && winnerName.toUpperCase() !== 'TBD') {
+      if (!isTeamOnlyChampion && winnerName && winnerName.toUpperCase() !== 'TBD') {
         const matchedRoster = (ev.roster || []).find(
           (rp) => normalizeName(rp.name) === normalizeName(winnerName)
         );

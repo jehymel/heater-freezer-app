@@ -215,8 +215,16 @@ export function computePlayerCareerStats(
       eventsPlayed.add(ev.id);
     }
 
+    const isTeamOnlyChampion =
+      Boolean(ev.championSummary?.isTeamOnly) ||
+      Boolean(ev.teamOnlyChampion) ||
+      ev.championSummary?.winningTeamName === 'Team Scramble Champion' ||
+      ev.championSummary?.winningTeamName === 'Team Champion' ||
+      (Array.isArray(ev.rounds) &&
+        ev.rounds.length > 0 &&
+        ev.rounds.every((r) => r.format === 'group_scramble'));
     const winnerName = ev.championSummary?.winnerName?.trim();
-    if (winnerName && winnerName.toUpperCase() !== 'TBD') {
+    if (!isTeamOnlyChampion && winnerName && winnerName.toUpperCase() !== 'TBD') {
       const matchedRoster = roster.find(
         (rp) => normalizeName(rp.name) === normalizeName(winnerName)
       );

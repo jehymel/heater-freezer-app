@@ -54,6 +54,7 @@ export default function ScorecardTab({
   setActiveHoleIdx,
   playingAsPlayer,
   isCaptainsChoiceRound,
+  isGroupScrambleRound = false,
   selectedMatchGroup,
   scorecardFilter,
   setScorecardFilter,
@@ -737,7 +738,7 @@ export default function ScorecardTab({
                     <thead>
                       <tr className={`${theme.headerBg} text-white`}>
                         <th className="py-2 px-2.5 text-left min-w-[105px] sticky left-0 z-10 bg-inherit">
-                          {isCaptainsChoiceRound ? 'Pair' : 'Golfer'}
+                          {isGroupScrambleRound ? 'Group' : isCaptainsChoiceRound ? 'Pair' : 'Golfer'}
                         </th>
                         {nineHoles.map((h, i) => (
                           <th key={h.number} className="py-1.5 px-1 min-w-[34px]">
@@ -1085,7 +1086,13 @@ export default function ScorecardTab({
         ) : (
           <span className="text-[11px] text-stone-500 flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-            {isCaptainsChoiceRound ? 'Team Only · 2 Pair Cards' : 'Auto-saves live'}
+            {isGroupScrambleRound
+              ? Number(activeRound?.scrambleGroupSize) === 2
+                ? '2-Person Scramble · 2 Cards / Group'
+                : 'Group Scramble · 1 Card / Group'
+              : isCaptainsChoiceRound
+              ? 'Team Only · 2 Pair Cards'
+              : 'Auto-saves live'}
           </span>
         )}
       </div>
@@ -1096,9 +1103,17 @@ export default function ScorecardTab({
           <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-6 text-center space-y-3">
             <Users className="w-8 h-8 text-stone-400 mx-auto" />
             <div>
-              <div className="font-bold text-stone-900">Set up pairings for Captain&apos;s Choice</div>
+              <div className="font-bold text-stone-900">
+                {isGroupScrambleRound
+                  ? 'Set up groups for Group Scramble'
+                  : "Set up pairings for Captain's Choice"}
+              </div>
               <p className="text-xs text-stone-500 mt-1">
-                Captain&apos;s Choice uses 2 combined pair scorecards per group (Team Cup only). Build your groups on the Matches tab first.
+                {isGroupScrambleRound
+                  ? Number(activeRound?.scrambleGroupSize) === 2
+                    ? '2-Person Scramble plays in foursomes with 2 team cards per group (Low Team Overall · Team Champion only). Build your groups on the Matches tab first.'
+                    : 'Group Scramble uses 1 shared scorecard per group (Low Team Overall · Team Champion only). Build your groups on the Matches tab first.'
+                  : "Captain's Choice uses 2 combined pair scorecards per group (Team Cup only). Build your groups on the Matches tab first."}
               </p>
             </div>
             <button
@@ -1139,8 +1154,12 @@ export default function ScorecardTab({
                       <span className="font-semibold" style={{ color: pair.team.color }}>
                         {pair.team.name}
                       </span>
-                      <span>•</span>
-                      <span>{pair.groupName}</span>
+                      {pair.groupName && pair.groupName !== pair.team.name && (
+                        <>
+                          <span>•</span>
+                          <span>{pair.groupName}</span>
+                        </>
+                      )}
                       {useNet && (
                         <>
                           <span>•</span>

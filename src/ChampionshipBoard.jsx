@@ -33,9 +33,11 @@ export default function ChampionshipBoard({
   courseByRoundId = {},
   useCourseHandicap = true,
   activeRoundId = null,
+  hideIndividual = false,
 }) {
   const [teamMode, setTeamMode] = useState(defaultTeamScoringMode); // 'match_points' | 'field_net'
   const [indViewMode, setIndViewMode] = useState('net'); // 'net' | 'gross'
+  const [scrambleViewMode, setScrambleViewMode] = useState('net'); // 'net' | 'gross'
 
   useEffect(() => {
     setTeamMode(defaultTeamScoringMode || 'match_points');
@@ -105,6 +107,46 @@ export default function ChampionshipBoard({
       return { ...p, rankLabel, rankNum };
     });
   }, [champ.individualStandings, indViewMode]);
+
+  const showIndividualCard = !hideIndividual && !champ.isTeamOnlyEvent;
+  const showGroupScrambleHero = Boolean(champ.isGroupScrambleEvent);
+
+  const rankedScrambleGroups = useMemo(() => {
+    const list = [...(champ.groupScrambleStandings || [])];
+    if (scrambleViewMode === 'gross') {
+      list.sort((a, b) => {
+        if (a.holesPlayed === 0 && b.holesPlayed === 0) return a.name.localeCompare(b.name);
+        if (a.holesPlayed === 0) return 1;
+        if (b.holesPlayed === 0) return -1;
+        if (a.grossToPar !== b.grossToPar) return a.grossToPar - b.grossToPar;
+        if (a.grossTotal !== b.grossTotal) return a.grossTotal - b.grossTotal;
+        return a.name.localeCompare(b.name);
+      });
+    }
+    const scoreFor = (g) =>
+      g.holesPlayed === 0 ? null : scrambleViewMode === 'gross' ? g.grossToPar : g.netToPar;
+
+    return list.map((g) => {
+      const val = scoreFor(g);
+      if (val === null) return { ...g, rankLabel: '–', rankNum: 999 };
+      const firstIdx = list.findIndex((x) => scoreFor(x) === val);
+      const countSame = list.filter((x) => scoreFor(x) === val).length;
+      const rankNum = firstIdx + 1;
+      return { ...g, rankLabel: countSame > 1 ? `T${rankNum}` : String(rankNum), rankNum };
+    });
+  }, [champ.groupScrambleStandings, scrambleViewMode]);
+
+  const scrambleLeadText = useMemo(() => {
+    const top = rankedScrambleGroups[0];
+    if (!top || top.rankNum === 999) return 'Awaiting round scores';
+    const leaders = rankedScrambleGroups.filter((g) => g.rankNum === 1);
+    const toPar = scrambleViewMode === 'gross' ? top.grossToPar : top.netToPar;
+    const total = scrambleViewMode === 'gross' ? top.grossTotal : top.netTotal;
+    const modeLbl = scrambleViewMode === 'gross' ? 'Gross' : 'Net';
+    return leaders.length > 1
+      ? `Tied: ${leaders.map((g) => g.name).slice(0, 2).join(' & ')} (${formatToPar(toPar)} ${modeLbl})`
+      : `Leader: ${top.name} (${formatToPar(toPar)} ${modeLbl} · ${total})`;
+  }, [rankedScrambleGroups, scrambleViewMode]);
 
   const isTwoTeamPointsHero = effectiveTeams.length === 2 && teamMode === 'match_points';
 
@@ -237,10 +279,123 @@ export default function ChampionshipBoard({
     };
   }, [rounds, activeRoundId, courseByRoundId, holesByRoundId, fallbackHoles, playersById, scoresByRoundId, useCourseHandicap, teamById, effectiveTeams, teamA, teamB]);
 
+  if (showGroupScrambleHero) {
+    return (
+      <div className="space-y-4">
+        <div className={`rounded-2xl border ${theme.primaryBorderSubtle} bg-white shadow-sm overflow-hidden`}>
+          <div className={`${theme.headerBgDark} text-stone-50 px-4 py-3 flex items-center justify-between gap-2`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <Trophy className={`w-4 h-4 ${theme.accentText} shrink-0`} />
+              <div className="min-w-0">
+                <div className={`text-[11px] uppercase tracking-wider ${theme.headerSubtitleText} font-semibold truncate`}>
+                  Team Champion · Low Team Overall ({scrambleViewMode === 'gross' ? 'Gross' : 'Net'})
+                </div>
+                <div className="text-sm font-bold truncate">{scrambleLeadText}</div>
+              </div>
+            </div>
+
+            <div className="flex rounded-lg bg-white/10 p-0.5 text-[11px] shrink-0">
+              <button
+                type="button"
+                onClick={() => setScrambleViewMode('net')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition ${
+                  scrambleViewMode === 'net' ? theme.toggleActive : theme.toggleInactive
+                }`}
+              >
+                Net
+              </button>
+              <button
+                type="button"
+                onClick={() => setScrambleViewMode('gross')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition ${
+                  scrambleViewMode === 'gross' ? theme.toggleActive : theme.toggleInactive
+                }`}
+              >
+                Gross
+              </button>
+            </div>
+          </div>
+
+          {rankedScrambleGroups.length === 0 ? (
+            <div className="p-6 text-center text-xs text-stone-500">
+              No scramble teams set yet. Open <strong>Matches</strong> to build your groups.
+            </div>
+          ) : (
+            <div className="divide-y divide-stone-100">
+              {rankedScrambleGroups.map((g) => {
+                const toPar = scrambleViewMode === 'gross' ? g.grossToPar : g.netToPar;
+                const total = scrambleViewMode === 'gross' ? g.grossTotal : g.netTotal;
+                return (
+                  <div
+                    key={g.groupId}
+                    className={`px-4 py-3 flex items-center justify-between gap-2 text-xs ${
+                      g.rankNum === 1 && g.holesPlayed > 0 ? theme.softBg50 : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 text-center font-bold text-stone-400 tabular-nums">
+                        {g.rankLabel}
+                      </span>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: g.color }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold text-stone-900 truncate flex items-center gap-1.5">
+                          <span>{g.name}</span>
+                          {scrambleViewMode === 'net' && g.members.length > 0 && (
+                            <span className="text-[10px] font-semibold text-stone-400">
+                              (HCP {g.scrambleHcp})
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-stone-500 truncate">
+                          {g.isPairTeam
+                            ? `${g.groupName || 'Group'}${g.teeTime ? ` · ${g.teeTime}` : ''}`
+                            : g.members.map((m) => m.name.split(' ')[0]).join(' · ') || 'No golfers'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 tabular-nums shrink-0">
+                      <span className="text-[11px] text-stone-400">
+                        {g.holesPlayed > 0 ? `Thru ${g.holesPlayed}` : '–'}
+                      </span>
+                      <span className="text-stone-700 font-semibold w-8 text-right">
+                        {g.holesPlayed > 0 ? total : '–'}
+                      </span>
+                      <span
+                        className={`font-extrabold px-2.5 py-0.5 rounded-md min-w-[44px] text-center ${
+                          g.holesPlayed === 0
+                            ? 'text-stone-400'
+                            : toPar < 0
+                            ? 'bg-red-700 text-white'
+                            : toPar === 0
+                            ? 'bg-stone-800 text-white'
+                            : 'bg-stone-100 text-stone-800'
+                        }`}
+                      >
+                        {g.holesPlayed > 0 ? formatToPar(toPar) : '–'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
       {/* TEAM CUP CHAMPIONSHIP */}
-      <div className={`rounded-2xl border ${theme.primaryBorderSubtle} bg-white shadow-sm overflow-hidden`}>
+      <div
+        className={`rounded-2xl border ${theme.primaryBorderSubtle} bg-white shadow-sm overflow-hidden ${
+          !showIndividualCard ? 'lg:col-span-2' : ''
+        }`}
+      >
         <div className={`${theme.headerBgDark} text-stone-50 px-4 py-3 flex items-center justify-between gap-2`}>
           <div className="flex items-center gap-2 min-w-0">
             <Trophy className={`w-4 h-4 ${theme.accentText} shrink-0`} />
@@ -390,6 +545,7 @@ export default function ChampionshipBoard({
       </div>
 
       {/* INDIVIDUAL CHAMPIONSHIP (LOW NET OVER QUALIFYING ROUNDS) */}
+      {showIndividualCard && (
       <div className="rounded-2xl border border-amber-900/15 bg-white shadow-sm overflow-hidden flex flex-col">
         <div className="bg-stone-900 text-stone-50 px-4 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -495,6 +651,7 @@ export default function ChampionshipBoard({
           </>
         )}
       </div>
+      )}
 
       {/* LIVE MATCHES STRIP */}
       {liveMatchesSummary && (
