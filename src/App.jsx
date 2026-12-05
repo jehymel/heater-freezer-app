@@ -45,7 +45,6 @@ import ScorecardTab from './ScorecardTab';
 import SetupTab from './SetupTab';
 import HistoryTab from './HistoryTab';
 import AppModals from './AppModals';
-import MyGolfCard from './MyGolfCard';
 import SpectatorMessageBoard from './SpectatorMessageBoard';
 import TrashTalkBoard from './TrashTalkBoard';
 import RoundAwards from './RoundAwards';
@@ -2703,23 +2702,6 @@ export default function App() {
         {/* TAB 1: BOARD */}
         {activeTab === 'leaderboard' && (
           <div className="space-y-4">
-            {!isSpectator && playingAsPlayer && (
-              <MyGolfCard
-                theme={theme}
-                rosterPlayer={playingAsPlayer}
-                activeEvent={activeEvent}
-                activeRound={activeRound}
-                activeCourse={activeCourse}
-                events={events}
-                courses={courses}
-                masterPlayers={masterPlayers}
-                scoresMap={effectiveScoresMap}
-                onOpenScorecard={() => setActiveTab('scorecard')}
-                onOpenFullModal={() => setModalPlayerId(playingAsPlayer.playerId)}
-                onSwitchPlayer={() => setShowPlayingAsModal(true)}
-              />
-            )}
-
             {(activeEvent.location ||
               activeEvent.datesLabel ||
               activeEvent.tripNotes ||
@@ -2804,20 +2786,6 @@ export default function App() {
               </div>
             )}
 
-            {eventActivities.length > 0 && (
-              <div className="bg-white rounded-xl px-3.5 py-2.5 border border-stone-200 shadow-xs flex items-center gap-2.5 overflow-hidden">
-                <span className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${theme.livePill} shrink-0`}>
-                  <Radio className={`w-3 h-3 animate-pulse ${theme.liveIcon}`} /> Live
-                </span>
-                <div className="text-xs font-medium text-stone-700 truncate flex-1">
-                  {eventActivities[0].message}
-                </div>
-                <span className="text-[10px] text-stone-400 shrink-0">
-                  {timeAgo(eventActivities[0].createdAt)}
-                </span>
-              </div>
-            )}
-
             <ChampionshipBoard
               theme={theme}
               rounds={activeEvent.rounds || []}
@@ -2894,7 +2862,7 @@ export default function App() {
               onDeleteMessage={handleDeleteSpectatorMessage}
             />
 
-            {eventActivities.length > 1 && (
+            {eventActivities.length > 0 && (
               <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs">
                 <div className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-2.5 flex items-center gap-1.5">
                   <Radio className={`w-3.5 h-3.5 ${theme.liveIcon}`} />
