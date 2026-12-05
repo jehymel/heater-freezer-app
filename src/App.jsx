@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import heaterCrestRed from './assets/images/heater_crest_red_1796444424420.jpg';
 import {
   signInAnonymously,
   signInWithCustomToken,
@@ -2159,11 +2160,18 @@ export default function App() {
 
   if (loadingData || !activeEvent || !activeRound) {
     return (
-      <div className="min-h-screen bg-[#8B1E24] text-[#FBF9F2] flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-[#C8A24A]/20 border border-[#C8A24A] flex items-center justify-center mb-4 animate-pulse">
-          <Flag className="w-8 h-8 text-[#C8A24A]" />
+      <div className="min-h-screen bg-gradient-to-b from-[#6E1419] via-[#5A1014] to-[#430A0D] text-[#FBF9F2] flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-3xl overflow-hidden shadow-2xl ring-1 ring-[#C8A24A]/50 mb-6 animate-pulse">
+          <img
+            src={heaterCrestRed}
+            alt="The Sandhills Heater Classic Crest"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
         </div>
-        <h1 className="text-2xl font-serif font-bold tracking-tight">Clubhouse Live Scoring</h1>
+        <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-[#FBF9F2]">
+          The Sandhills Heater Classic
+        </h1>
         <p className="text-sm text-[#E3DEC9]/80 mt-2 max-w-xs">
           Connecting to live multiplayer leaderboard and syncing courses &amp; scorecards...
         </p>
