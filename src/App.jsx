@@ -47,13 +47,17 @@ import AppModals from './AppModals';
 import MyGolfCard from './MyGolfCard';
 import SpectatorMessageBoard from './SpectatorMessageBoard';
 import TrashTalkBoard from './TrashTalkBoard';
+import RoundAwards from './RoundAwards';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
   calculateCourseHandicap,
+  getFormatById,
   getScrambleTeamHandicap,
   getStrokesForHole,
-  summarizeEventChampionships
+  summarizeEventChampionships,
+  summarizeRound
 } from './formats';
+import { buildHoleAutoAlert, buildCloseoutAutoAlert } from './trashTalkUtils';
 import {
   EVENT_THEMES,
   getEventTheme,
@@ -160,6 +164,13 @@ export default function App() {
   });
 
   const [optimisticScores, setOptimisticScores] = useState({});
+  const autoAlertTimersRef = useRef({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(autoAlertTimersRef.current).forEach((t) => clearTimeout(t));
+    };
+  }, []);
 
   const [activeEventId, setActiveEventId] = useState(() => {
     if (typeof window === 'undefined') return null;
@@ -737,6 +748,32 @@ export default function App() {
         if (copy[docId]) delete copy[docId][holeKey];
         return copy;
       });
+
+      scheduleHoleAutoAlert({
+        eventId: activeEvent.id,
+        roundId: activeRound.id,
+        roundName: activeRound.name || '',
+        targetKey: rosterPlayer.playerId,
+        subjectName: rosterPlayer.name,
+        holeNumber: hole.number,
+        gross: nextVal,
+        par: hole.par,
+        isTeam: false
+      });
+
+      const nextRoundScores = {
+        ...(scoresByRoundId[activeRound.id] || {}),
+        [rosterPlayer.playerId]: {
+          ...((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId] || {}),
+          [holeKey]: nextVal
+        }
+      };
+      scheduleMatchCloseoutAlerts({
+        event: activeEvent,
+        round: activeRound,
+        course: activeCourse,
+        nextRoundScores
+      });
     } catch (err) {
       console.error('Score update failed:', err);
       if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -778,6 +815,32 @@ export default function App() {
         const copy = { ...prev };
         if (copy[docId]) delete copy[docId][holeKey];
         return copy;
+      });
+
+      scheduleHoleAutoAlert({
+        eventId: activeEvent.id,
+        roundId: activeRound.id,
+        roundName: activeRound.name || '',
+        targetKey: rosterPlayer.playerId,
+        subjectName: rosterPlayer.name,
+        holeNumber: hole.number,
+        gross: null,
+        par: hole.par,
+        isTeam: false
+      });
+
+      const nextRoundScores = {
+        ...(scoresByRoundId[activeRound.id] || {}),
+        [rosterPlayer.playerId]: {
+          ...((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId] || {}),
+          [holeKey]: null
+        }
+      };
+      scheduleMatchCloseoutAlerts({
+        event: activeEvent,
+        round: activeRound,
+        course: activeCourse,
+        nextRoundScores
       });
     } catch (err) {
       console.error('Clear score error:', err);
@@ -1575,8 +1638,135 @@ export default function App() {
     }
   };
 
-  const handlePostTrashTalk = async ({ body, roundId, roundName }) => {
-    if (!user || !activeEvent || !playingAsPlayer || !body?.trim()) return false;
+  const scheduleHoleAutoAlert = ({
+    eventId,
+    roundId,
+    roundName,
+    targetKey,
+    subjectName,
+    holeNumber,
+    gross,
+    par,
+    isTeam = false
+  }) => {
+    if (!user || !eventId || !roundId || !targetKey || !holeNumber) return;
+    const cleanKey = String(targetKey).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const docId = `tt_auto_${eventId}_${roundId}_${cleanKey}_h${holeNumber}`;
+    if (autoAlertTimersRef.current[docId]) {
+      clearTimeout(autoAlertTimersRef.current[docId]);
+    }
+    autoAlertTimersRef.current[docId] = setTimeout(async () => {
+      delete autoAlertTimersRef.current[docId];
+      const alert =
+        gross !== null && gross !== undefined
+          ? buildHoleAutoAlert({ subjectName, holeNumber, gross, par, isTeam })
+          : null;
+      try {
+        if (!alert) {
+          await deleteDoc(publicDoc('golf_messages', docId));
+        } else {
+          await setDoc(publicDoc('golf_messages', docId), {
+            kind: 'trash_talk',
+            isAuto: true,
+            alertType: alert.alertType,
+            alertBadge: alert.badge,
+            eventId,
+            roundId,
+            roundName: roundName || '',
+            senderName: subjectName,
+            body: alert.body,
+            authorUid: user.uid,
+            createdAt: Date.now()
+          });
+        }
+      } catch {
+        // Ignore silent delete of non-existent auto-alert doc or transient offline error
+      }
+    }, 1200);
+  };
+
+  const scheduleMatchCloseoutAlerts = ({ event, round, course, nextRoundScores }) => {
+    if (!user || !event || !round) return;
+    const fmt = getFormatById(round.format);
+    if (fmt.scoring !== 'match') return;
+
+    const timerKey = `closeout_${event.id}_${round.id}`;
+    if (autoAlertTimersRef.current[timerKey]) {
+      clearTimeout(autoAlertTimersRef.current[timerKey]);
+    }
+    autoAlertTimersRef.current[timerKey] = setTimeout(async () => {
+      delete autoAlertTimersRef.current[timerKey];
+      try {
+        const playersById = {};
+        (event.roster || []).forEach((rp) => {
+          playersById[rp.playerId] = { ...rp, id: rp.playerId };
+        });
+        const holes = course?.holes || DEFAULT_PAR72_HOLES;
+        const rSum = summarizeRound(round, {
+          playersById,
+          scoresByPlayerId: nextRoundScores,
+          holes,
+          course,
+          useNet: round.useNet !== false,
+          useCourseHandicap
+        });
+
+        const firstNames = (ids) =>
+          (ids || [])
+            .map((pid) => (playersById[pid]?.name || '').split(' ')[0])
+            .filter(Boolean)
+            .join(' & ');
+
+        for (const grp of rSum.groups || []) {
+          for (const res of grp.evaluatedMatches || []) {
+            const matchId = String(res.matchId || 'm1').replace(/[^a-zA-Z0-9_-]/g, '_');
+            const docId = `tt_auto_${event.id}_${round.id}_closeout_${matchId}`;
+            const status = res.statusText || '';
+            const ampMatch = status.match(/(\d+\s*&\s*\d+)/);
+            if (res.isComplete && ampMatch && res.sideALead !== 0) {
+              const aWon = res.sideALead > 0;
+              const winnersLabel = firstNames(aWon ? res.sideA : res.sideB) || (aWon ? 'Side A' : 'Side B');
+              const losersLabel = firstNames(aWon ? res.sideB : res.sideA) || (aWon ? 'Side B' : 'Side A');
+              const alert = buildCloseoutAutoAlert({
+                winnersLabel,
+                losersLabel,
+                marginText: ampMatch[1]
+              });
+              if (alert) {
+                await setDoc(publicDoc('golf_messages', docId), {
+                  kind: 'trash_talk',
+                  isAuto: true,
+                  alertType: alert.alertType,
+                  alertBadge: alert.badge,
+                  eventId: event.id,
+                  roundId: round.id,
+                  roundName: round.name || '',
+                  senderName: winnersLabel,
+                  body: alert.body,
+                  authorUid: user.uid,
+                  createdAt: Date.now()
+                });
+              }
+            } else {
+              await deleteDoc(publicDoc('golf_messages', docId)).catch(() => {});
+            }
+          }
+        }
+      } catch {
+        // Ignore transient sync errors
+      }
+    }, 1200);
+  };
+
+  const handlePostTrashTalk = async ({ body, photoDataUrl = null, roundId, roundName }) => {
+    const cleanBody = (body || '').trim();
+    const validPhoto =
+      typeof photoDataUrl === 'string' &&
+      photoDataUrl.startsWith('data:image/') &&
+      photoDataUrl.length <= 560000
+        ? photoDataUrl
+        : null;
+    if (!user || !activeEvent || !playingAsPlayer || (!cleanBody && !validPhoto)) return false;
     const id = `tt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const playerTeam = (activeEvent.teams || []).find((t) => t.id === playingAsPlayer.teamId);
     try {
@@ -1590,11 +1780,12 @@ export default function App() {
         teamId: playingAsPlayer.teamId || '',
         teamName: playerTeam?.name || '',
         teamColor: playerTeam?.color || '',
-        body: body.trim().slice(0, 240),
+        body: cleanBody.slice(0, 240),
+        ...(validPhoto ? { photoDataUrl: validPhoto } : {}),
         authorUid: user.uid,
         createdAt: Date.now()
       });
-      showToast('Trash talk posted!');
+      showToast(validPhoto ? 'Photo dropped on the board!' : 'Trash talk posted!');
       return true;
     } catch (err) {
       console.error('Post trash talk error:', err);
@@ -1950,6 +2141,18 @@ export default function App() {
         });
         return copy;
       });
+
+      scheduleHoleAutoAlert({
+        eventId: activeEvent.id,
+        roundId: activeRound.id,
+        roundName: activeRound.name || '',
+        targetKey: pair.key,
+        subjectName: pair.label,
+        holeNumber: hole.number,
+        gross: nextVal,
+        par: hole.par,
+        isTeam: true
+      });
     } catch (err) {
       console.error('Pair score update failed:', err);
       if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -2003,6 +2206,18 @@ export default function App() {
           if (copy[docId]) delete copy[docId][holeKey];
         });
         return copy;
+      });
+
+      scheduleHoleAutoAlert({
+        eventId: activeEvent.id,
+        roundId: activeRound.id,
+        roundName: activeRound.name || '',
+        targetKey: pair.key,
+        subjectName: pair.label,
+        holeNumber: hole.number,
+        gross: null,
+        par: hole.par,
+        isTeam: true
       });
     } catch (err) {
       console.error('Clear pair score error:', err);
@@ -2589,6 +2804,20 @@ export default function App() {
                 View Round Matches <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            <RoundAwards
+              theme={theme}
+              rounds={activeEvent.rounds || []}
+              activeRoundId={activeRound.id}
+              activeRoundName={activeRound.name}
+              players={matchPlayers}
+              teams={matchTeams}
+              scoresByRoundId={scoresByRoundId}
+              holesByRoundId={holesByRoundId}
+              courseByRoundId={courseByRoundId}
+              fallbackHoles={DEFAULT_PAR72_HOLES}
+              useCourseHandicap={useCourseHandicap}
+            />
 
             <TrashTalkBoard
               theme={theme}
