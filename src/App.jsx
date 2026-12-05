@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import heaterCrestRed from './assets/images/heater_crest_red_1796444424420.jpg';
 import {
   signInAnonymously,
@@ -58,6 +58,7 @@ import {
   summarizeRound
 } from './formats';
 import { buildHoleAutoAlert, buildCloseoutAutoAlert } from './trashTalkUtils';
+import { useKeepAwake } from './useKeepAwake';
 import {
   EVENT_THEMES,
   getEventTheme,
@@ -148,6 +149,7 @@ export default function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
+  const [offlineSavedCount, setOfflineSavedCount] = useState(0);
   const [loadingData, setLoadingData] = useState(true);
   const seedingRef = useRef(false);
 
@@ -217,12 +219,14 @@ export default function App() {
     cloneFromId: ''
   });
 
-  const showToast = (message, type = 'success') => {
+  const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
     }, 2800);
-  };
+  }, []);
+
+  const { keepAwake, toggleKeepAwake } = useKeepAwake({ onFeedback: showToast });
 
   // 0. Network Online / Offline Detection for Dead-Zone Protection
   useEffect(() => {
@@ -242,6 +246,12 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (isOnline && !hasPendingWrites) {
+      setOfflineSavedCount(0);
+    }
+  }, [isOnline, hasPendingWrites]);
 
   // 1. Firebase Auth
   useEffect(() => {
@@ -707,6 +717,9 @@ export default function App() {
       ...prev,
       [docId]: { ...(prev[docId] || {}), [holeKey]: nextVal }
     }));
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOfflineSavedCount((c) => c + 1);
+    }
 
     const term = getScoreTerm(nextVal, hole.par);
     const actId = `act_${activeEvent.id}_${activeRound.id}_${rosterPlayer.playerId}_h${hole.number}`;
@@ -761,12 +774,13 @@ export default function App() {
         isTeam: false
       });
 
+      const prevPlayerArr = Array.isArray((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId])
+        ? [...(scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId]]
+        : Array(18).fill(null);
+      prevPlayerArr[holeIdx] = nextVal;
       const nextRoundScores = {
         ...(scoresByRoundId[activeRound.id] || {}),
-        [rosterPlayer.playerId]: {
-          ...((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId] || {}),
-          [holeKey]: nextVal
-        }
+        [rosterPlayer.playerId]: prevPlayerArr
       };
       scheduleMatchCloseoutAlerts({
         event: activeEvent,
@@ -829,12 +843,13 @@ export default function App() {
         isTeam: false
       });
 
+      const prevPlayerArr = Array.isArray((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId])
+        ? [...(scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId]]
+        : Array(18).fill(null);
+      prevPlayerArr[holeIdx] = null;
       const nextRoundScores = {
         ...(scoresByRoundId[activeRound.id] || {}),
-        [rosterPlayer.playerId]: {
-          ...((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId] || {}),
-          [holeKey]: null
-        }
+        [rosterPlayer.playerId]: prevPlayerArr
       };
       scheduleMatchCloseoutAlerts({
         event: activeEvent,
@@ -868,6 +883,7 @@ export default function App() {
     const batch = writeBatch(db);
     let count = 0;
 
+    const filledPlayerIds = [];
     editablePlayers.forEach((rp) => {
       const existing = getHoleScoreFromMap(
         effectiveScoresMap,
@@ -890,11 +906,15 @@ export default function App() {
           },
           { merge: true }
         );
+        filledPlayerIds.push(rp.playerId);
         count++;
       }
     });
 
     if (count > 0) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setOfflineSavedCount((c) => c + count);
+      }
       showToast(
         isOnline
           ? `Set ${count} blank score${count > 1 ? 's' : ''} to Par (${hole.par})`
@@ -902,6 +922,20 @@ export default function App() {
       );
       try {
         await batch.commit();
+        const nextRoundScores = { ...(scoresByRoundId[activeRound.id] || {}) };
+        filledPlayerIds.forEach((pid) => {
+          const arr = Array.isArray(nextRoundScores[pid])
+            ? [...nextRoundScores[pid]]
+            : Array(18).fill(null);
+          arr[holeIdx] = hole.par;
+          nextRoundScores[pid] = arr;
+        });
+        scheduleMatchCloseoutAlerts({
+          event: activeEvent,
+          round: activeRound,
+          course: activeCourse,
+          nextRoundScores
+        });
       } catch (err) {
         console.error('Fill pars error:', err);
       }
@@ -2094,6 +2128,9 @@ export default function App() {
       });
       return next;
     });
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOfflineSavedCount((c) => c + 1);
+    }
 
     const term = getScoreTerm(nextVal, hole.par);
     const actId = `act_${activeEvent.id}_${activeRound.id}_${pair.key}_h${hole.number}`;
@@ -2956,6 +2993,12 @@ export default function App() {
                 handleSelectRound(liveRound.id);
               }
             }}
+            isOnline={isOnline}
+            hasPendingWrites={hasPendingWrites}
+            offlineSavedCount={offlineSavedCount}
+            onPostTrashTalk={handlePostTrashTalk}
+            keepAwake={keepAwake}
+            onToggleKeepAwake={toggleKeepAwake}
             helpers={SCORECARD_HELPERS}
           />
         )}

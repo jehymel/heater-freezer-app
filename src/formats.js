@@ -126,7 +126,8 @@ export function getStrokesForHole(playingHandicap, strokeIndex) {
   const base = Math.floor(absHcp / 18);
   const remainder = absHcp % 18;
   const easiestRank = 19 - si;
-  return -(base + (easiestRank <= remainder ? 1 : 0));
+  const gave = base + (easiestRank <= remainder ? 1 : 0);
+  return gave === 0 ? 0 : -gave;
 }
 
 export function getScrambleTeamHandicap(hcps = []) {
@@ -146,8 +147,14 @@ function getHoleGross(playerScores, holeIndex) {
   if (Array.isArray(playerScores)) {
     val = playerScores[holeIndex];
   } else if (typeof playerScores === 'object') {
-    val = playerScores[holeIndex + 1] ?? playerScores[String(holeIndex + 1)] ?? playerScores[holeIndex];
+    const hKey = `h${holeIndex + 1}`;
+    if (Object.prototype.hasOwnProperty.call(playerScores, hKey)) {
+      val = playerScores[hKey];
+    } else {
+      val = playerScores[holeIndex + 1] ?? playerScores[String(holeIndex + 1)] ?? null;
+    }
   }
+  if (val === null || val === undefined || val === '') return null;
   const num = Number(val);
   return Number.isFinite(num) && num > 0 ? num : null;
 }
@@ -799,9 +806,8 @@ export function createDefaultGroupsForTeams(
   // - 3-Person / 4-Person Scramble: each tee-time Group is one scramble team (sideA only, sideB empty)
   // All tee-time groups are consistently named "Group 1", "Group 2", etc.
   if (format.isGroupScramble) {
-    const teamSize = [2, 3, 4].includes(Number(options?.groupSize))
-      ? Number(options.groupSize)
-      : 4;
+    const rawSize = Number(options?.groupSize ?? options?.scrambleGroupSize);
+    const teamSize = [2, 3, 4].includes(rawSize) ? rawSize : 4;
 
     const populatedTeams = (teams || [])
       .map((t) => ({

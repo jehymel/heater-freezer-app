@@ -192,11 +192,19 @@ function formatSigned(val) {
 
 function getHoleGrossFromScores(playerScores, idx) {
   if (!playerScores) return null;
+  let raw = null;
   if (Array.isArray(playerScores)) {
-    const v = Number(playerScores[idx]);
-    return Number.isFinite(v) && v > 0 ? v : null;
+    raw = playerScores[idx];
+  } else if (typeof playerScores === 'object') {
+    const hKey = `h${idx + 1}`;
+    if (Object.prototype.hasOwnProperty.call(playerScores, hKey)) {
+      raw = playerScores[hKey];
+    } else {
+      raw = playerScores[idx + 1] ?? playerScores[String(idx + 1)] ?? null;
+    }
   }
-  const v = Number(playerScores[`h${idx + 1}`] ?? playerScores[idx + 1] ?? playerScores[idx]);
+  if (raw === null || raw === undefined || raw === '') return null;
+  const v = Number(raw);
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
