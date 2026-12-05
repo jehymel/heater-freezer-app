@@ -89,6 +89,9 @@ export default function ScorecardTab({
   isOnline = true,
   hasPendingWrites = false,
   offlineSavedCount = 0,
+  remoteHoleEdits = {},
+  recentRemoteBanner = null,
+  onDismissRemoteBanner,
   onPostTrashTalk,
   keepAwake = false,
   onToggleKeepAwake,
@@ -1636,6 +1639,55 @@ export default function ScorecardTab({
         )}
       </div>
 
+      {/* Live Remote-Edit Banner (when another device updates a score in your visible group) */}
+      {(() => {
+        if (!recentRemoteBanner || recentRemoteBanner.roundId !== activeRound?.id) return null;
+        const visibleIds = isCaptainsChoiceRound
+          ? new Set(filteredPairCards.flatMap((p) => p.playerIds || []))
+          : new Set(filteredScorecardPlayers.map((p) => p.playerId));
+        if (visibleIds.size > 0 && !visibleIds.has(recentRemoteBanner.playerId)) return null;
+        const editorShort = shortPlayerName(recentRemoteBanner.editorName);
+        const subjectLabel = isCaptainsChoiceRound
+          ? filteredPairCards.find((p) => (p.playerIds || []).includes(recentRemoteBanner.playerId))?.label ||
+            shortPlayerName(recentRemoteBanner.playerName)
+          : shortPlayerName(recentRemoteBanner.playerName);
+        const holeIdxTarget = holesList.findIndex((h) => h.number === recentRemoteBanner.holeNumber);
+        return (
+          <div className="bg-sky-50 border border-sky-300 text-sky-950 rounded-xl px-3 py-2 shadow-xs flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Radio className="w-3.5 h-3.5 text-sky-600 shrink-0 animate-pulse" />
+              <span className="truncate">
+                <strong>{editorShort}</strong>{' '}
+                {recentRemoteBanner.score === null
+                  ? `cleared ${subjectLabel} on Hole ${recentRemoteBanner.holeNumber}`
+                  : `updated ${subjectLabel} Hole ${recentRemoteBanner.holeNumber} → ${recentRemoteBanner.score}`}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {holeIdxTarget >= 0 && holeIdxTarget !== safeHoleIdx && (
+                <button
+                  type="button"
+                  onClick={() => setActiveHoleIdx(holeIdxTarget)}
+                  className="px-2 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-bold hover:bg-sky-700 transition-colors"
+                >
+                  Hole {recentRemoteBanner.holeNumber}
+                </button>
+              )}
+              {typeof onDismissRemoteBanner === 'function' && (
+                <button
+                  type="button"
+                  onClick={onDismissRemoteBanner}
+                  className="p-0.5 rounded hover:bg-sky-200/70 text-sky-700"
+                  aria-label="Dismiss live update notice"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Score Entry Cards */}
       {isCaptainsChoiceRound ? (
         filteredPairCards.length === 0 ? (
@@ -1672,11 +1724,16 @@ export default function ScorecardTab({
               const stats = getPairRoundStats(pair);
               const term = getScoreTerm(gross, currentHole.par);
               const pairCanEdit = isPairEditable(pair);
+              const pairRemoteEdit = (pair.playerIds || [])
+                .map((pid) => remoteHoleEdits[`${activeRound.id}__${pid}__h${currentHole.number}`])
+                .find(Boolean);
 
               return (
                 <div
                   key={pair.key}
-                  className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
+                  className={`bg-white rounded-2xl p-4 border shadow-xs flex items-center justify-between gap-3 transition-colors ${
+                    pairRemoteEdit ? 'border-sky-300 ring-1 ring-sky-200' : 'border-stone-200'
+                  }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1688,6 +1745,11 @@ export default function ScorecardTab({
                         {pair.label}
                       </span>
                       <StrokeDots strokes={strokes} />
+                      {pairRemoteEdit && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">
+                          Updated by {shortPlayerName(pairRemoteEdit.editorName)}
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-stone-500">
                       <span className="font-semibold" style={{ color: pair.team.color }}>
@@ -1805,14 +1867,18 @@ export default function ScorecardTab({
               useCourseHandicap
             );
             const term = getScoreTerm(gross, currentHole.par);
+            const playerRemoteEdit =
+              remoteHoleEdits[`${activeRound.id}__${rp.playerId}__h${currentHole.number}`] || null;
 
             return (
               <div
                 key={rp.playerId}
-                className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex items-center justify-between gap-3"
+                className={`bg-white rounded-2xl p-4 border shadow-xs flex items-center justify-between gap-3 transition-colors ${
+                  playerRemoteEdit ? 'border-sky-300 ring-1 ring-sky-200' : 'border-stone-200'
+                }`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {team && (
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -1821,6 +1887,11 @@ export default function ScorecardTab({
                     )}
                     <span className="font-bold text-base text-stone-900 truncate">{rp.name}</span>
                     <StrokeDots strokes={strokes} />
+                    {playerRemoteEdit && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">
+                        Updated by {shortPlayerName(playerRemoteEdit.editorName)}
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-stone-500">
                     <span>

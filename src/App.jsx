@@ -10,7 +10,10 @@ import {
   updateDoc,
   deleteDoc,
   onSnapshot,
-  writeBatch
+  writeBatch,
+  query,
+  where,
+  getDocs
 } from 'firebase/firestore';
 import {
   Trophy,
@@ -157,6 +160,8 @@ export default function App() {
   const [courses, setCourses] = useState([]);
   const [events, setEvents] = useState([]);
   const [scoresMap, setScoresMap] = useState({});
+  const [historicalScoresMap, setHistoricalScoresMap] = useState({});
+  const historicalScoresLoadedRef = useRef(false);
   const [activities, setActivities] = useState([]);
   const [spectatorMessages, setSpectatorMessages] = useState([]);
   const [userPrefs, setUserPrefs] = useState({
@@ -166,13 +171,57 @@ export default function App() {
   });
 
   const [optimisticScores, setOptimisticScores] = useState({});
+  const optimisticScoresRef = useRef({});
+  const [pendingDebouncedCount, setPendingDebouncedCount] = useState(0);
+  const pendingScoreWritesRef = useRef({});
+  const writeSeqRef = useRef(0);
+  const holeSeqRef = useRef({});
+  const clientSessionIdRef = useRef(
+    `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  const prevEventScoresSnapRef = useRef({ eventId: null, initialized: false, docs: {} });
+  const [remoteHoleEdits, setRemoteHoleEdits] = useState({});
+  const [recentRemoteBanner, setRecentRemoteBanner] = useState(null);
+  const remoteBannerTimerRef = useRef(null);
+  const remoteEditsPruneTimerRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const activeEventRef = useRef(null);
+  const scoresByRoundIdRef = useRef({});
   const autoAlertTimersRef = useRef({});
 
-  useEffect(() => {
-    return () => {
-      Object.values(autoAlertTimersRef.current).forEach((t) => clearTimeout(t));
-    };
+  const flushAllPendingScoreWrites = useCallback(() => {
+    const entries = Object.entries(pendingScoreWritesRef.current);
+    if (entries.length === 0) return;
+    pendingScoreWritesRef.current = {};
+    setPendingDebouncedCount(0);
+    entries.forEach(([, entry]) => {
+      if (entry.timerId) clearTimeout(entry.timerId);
+      entry.flush();
+    });
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushAllPendingScoreWrites();
+      }
+    };
+    const handlePageHide = () => {
+      flushAllPendingScoreWrites();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      flushAllPendingScoreWrites();
+      Object.values(autoAlertTimersRef.current).forEach((t) => clearTimeout(t));
+      if (remoteBannerTimerRef.current) clearTimeout(remoteBannerTimerRef.current);
+      if (remoteEditsPruneTimerRef.current) clearTimeout(remoteEditsPruneTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [flushAllPendingScoreWrites]);
 
   const [activeEventId, setActiveEventId] = useState(() => {
     if (typeof window === 'undefined') return null;
@@ -221,8 +270,9 @@ export default function App() {
   });
 
   const showToast = useCallback((message, type = 'success') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, type });
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
     }, 2800);
   }, []);
@@ -347,44 +397,6 @@ export default function App() {
       }
     );
 
-    const unsubScores = onSnapshot(
-      publicCol('golf_scores'),
-      { includeMetadataChanges: true },
-      (snap) => {
-        const nextMap = {};
-        snap.docs.forEach((d) => {
-          nextMap[d.id] = d.data();
-        });
-        setScoresMap(nextMap);
-        setHasPendingWrites(Boolean(snap.metadata.hasPendingWrites));
-      },
-      (err) => console.error('Scores listener error:', err)
-    );
-
-    const unsubActivity = onSnapshot(
-      publicCol('golf_activity'),
-      (snap) => {
-        setActivities(
-          snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-        );
-      },
-      (err) => console.error('Activity listener error:', err)
-    );
-
-    const unsubMessages = onSnapshot(
-      publicCol('golf_messages'),
-      (snap) => {
-        setSpectatorMessages(
-          snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-        );
-      },
-      (err) => console.error('Messages listener error:', err)
-    );
-
     const unsubPrefs = onSnapshot(
       userPrefDoc(user.uid),
       (snap) => {
@@ -399,12 +411,188 @@ export default function App() {
       unsubPlayers();
       unsubCourses();
       unsubEvents();
-      unsubScores();
-      unsubActivity();
-      unsubMessages();
       unsubPrefs();
     };
   }, [user]);
+
+  // Scope heavy live listeners (scores, activity, trash talk/photos) to ONLY the active event
+  // so reads stay minimal as club history grows across seasons.
+  useEffect(() => {
+    if (!user || !activeEventId) return undefined;
+
+    flushAllPendingScoreWrites();
+    prevEventScoresSnapRef.current = { eventId: activeEventId, initialized: false, docs: {} };
+    setRemoteHoleEdits({});
+    setRecentRemoteBanner(null);
+
+    const scoresQuery = query(
+      publicCol('golf_scores'),
+      where('eventId', '==', activeEventId)
+    );
+    const unsubScores = onSnapshot(
+      scoresQuery,
+      { includeMetadataChanges: true },
+      (snap) => {
+        const nextMap = {};
+        snap.docs.forEach((d) => {
+          nextMap[d.id] = d.data();
+        });
+        setScoresMap(nextMap);
+        setHasPendingWrites(Boolean(snap.metadata.hasPendingWrites));
+
+        const prevState = prevEventScoresSnapRef.current;
+        if (!prevState.initialized || prevState.eventId !== activeEventId) {
+          prevEventScoresSnapRef.current = {
+            eventId: activeEventId,
+            initialized: true,
+            docs: nextMap
+          };
+          return;
+        }
+
+        const now = Date.now();
+        const detectedEdits = [];
+        const roster = activeEventRef.current?.roster || [];
+
+        snap.docChanges().forEach((change) => {
+          if (change.type !== 'added' && change.type !== 'modified') return;
+          if (change.doc.metadata.hasPendingWrites) return;
+          const docId = change.doc.id;
+          const data = change.doc.data() || {};
+          if (data.updatedBySession && data.updatedBySession === clientSessionIdRef.current) {
+            return;
+          }
+          const prevDoc = prevState.docs[docId] || {};
+          for (let h = 1; h <= 18; h++) {
+            const holeKey = `h${h}`;
+            const nextVal = data[holeKey] ?? null;
+            const prevVal = prevDoc[holeKey] ?? null;
+            if (nextVal !== prevVal) {
+              // Skip if this exact cell is currently being edited locally
+              const localOptimistic = optimisticScoresRef.current[docId];
+              if (localOptimistic && Object.prototype.hasOwnProperty.call(localOptimistic, holeKey)) {
+                continue;
+              }
+              const rp = roster.find((p) => p.playerId === data.playerId);
+              detectedEdits.push({
+                key: `${data.roundId}__${data.playerId}__${holeKey}`,
+                editorName: data.updatedBy || 'Another golfer',
+                playerId: data.playerId,
+                playerName: rp?.name || 'Golfer',
+                roundId: data.roundId,
+                holeNumber: h,
+                score: nextVal,
+                at: now
+              });
+            }
+          }
+        });
+
+        prevEventScoresSnapRef.current = {
+          eventId: activeEventId,
+          initialized: true,
+          docs: nextMap
+        };
+
+        if (detectedEdits.length > 0) {
+          setRemoteHoleEdits((prev) => {
+            const next = {};
+            Object.entries(prev).forEach(([k, v]) => {
+              if (v && now - v.at < 30000) next[k] = v;
+            });
+            detectedEdits.forEach((ed) => {
+              next[ed.key] = ed;
+            });
+            return next;
+          });
+          const latest = detectedEdits[detectedEdits.length - 1];
+          setRecentRemoteBanner({
+            id: `${latest.key}_${now}`,
+            ...latest
+          });
+          if (remoteBannerTimerRef.current) clearTimeout(remoteBannerTimerRef.current);
+          remoteBannerTimerRef.current = setTimeout(() => {
+            setRecentRemoteBanner((curr) => (curr && now === curr.at ? null : curr));
+          }, 6500);
+          if (remoteEditsPruneTimerRef.current) clearTimeout(remoteEditsPruneTimerRef.current);
+          remoteEditsPruneTimerRef.current = setTimeout(() => {
+            setRemoteHoleEdits((prev) => {
+              const cutoff = Date.now() - 20000;
+              let changed = false;
+              const next = {};
+              Object.entries(prev).forEach(([k, v]) => {
+                if (v && v.at > cutoff) {
+                  next[k] = v;
+                } else {
+                  changed = true;
+                }
+              });
+              return changed ? next : prev;
+            });
+          }, 20500);
+        }
+      },
+      (err) => console.error('Scores listener error:', err)
+    );
+
+    const activityQuery = query(
+      publicCol('golf_activity'),
+      where('eventId', '==', activeEventId)
+    );
+    const unsubActivity = onSnapshot(
+      activityQuery,
+      (snap) => {
+        setActivities(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        );
+      },
+      (err) => console.error('Activity listener error:', err)
+    );
+
+    const messagesQuery = query(
+      publicCol('golf_messages'),
+      where('eventId', '==', activeEventId)
+    );
+    const unsubMessages = onSnapshot(
+      messagesQuery,
+      (snap) => {
+        setSpectatorMessages(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        );
+      },
+      (err) => console.error('Messages listener error:', err)
+    );
+
+    return () => {
+      unsubScores();
+      unsubActivity();
+      unsubMessages();
+    };
+  }, [user, activeEventId, flushAllPendingScoreWrites]);
+
+  // Load multi-event historical scores on-demand only when opening History / Profile stats
+  useEffect(() => {
+    if (!user) return;
+    if (activeTab !== 'history' && !showPlayingAsModal) return;
+    if (historicalScoresLoadedRef.current) return;
+    historicalScoresLoadedRef.current = true;
+    getDocs(publicCol('golf_scores'))
+      .then((snap) => {
+        const map = {};
+        snap.docs.forEach((d) => {
+          map[d.id] = d.data();
+        });
+        setHistoricalScoresMap(map);
+      })
+      .catch((err) => {
+        historicalScoresLoadedRef.current = false;
+        console.error('Historical scores load error:', err);
+      });
+  }, [user, activeTab, showPlayingAsModal]);
 
   const playableEvents = useMemo(
     () => events.filter((e) => !e.isHistorical),
@@ -519,6 +707,15 @@ export default function App() {
     });
     return merged;
   }, [scoresMap, optimisticScores]);
+
+  const allEventsScoresMap = useMemo(
+    () => ({ ...historicalScoresMap, ...effectiveScoresMap }),
+    [historicalScoresMap, effectiveScoresMap]
+  );
+
+  useEffect(() => {
+    activeEventRef.current = activeEvent;
+  }, [activeEvent]);
 
   const playingAsPlayerId = activeEvent ? userPrefs.playingAsByEvent?.[activeEvent.id] || null : null;
   const playingAsPlayer = useMemo(() => {
@@ -686,6 +883,50 @@ export default function App() {
     }
   };
 
+  const setOptimisticHole = useCallback((docId, holeKey, val, seq) => {
+    holeSeqRef.current[`${docId}__${holeKey}`] = seq;
+    optimisticScoresRef.current = {
+      ...optimisticScoresRef.current,
+      [docId]: { ...(optimisticScoresRef.current[docId] || {}), [holeKey]: val }
+    };
+    setOptimisticScores((prev) => ({
+      ...prev,
+      [docId]: { ...(prev[docId] || {}), [holeKey]: val }
+    }));
+  }, []);
+
+  const clearOptimisticHoleIfCurrent = useCallback((docId, holeKey, seq) => {
+    if (holeSeqRef.current[`${docId}__${holeKey}`] !== seq) return;
+    if (optimisticScoresRef.current[docId]) {
+      const nextDoc = { ...optimisticScoresRef.current[docId] };
+      delete nextDoc[holeKey];
+      optimisticScoresRef.current = { ...optimisticScoresRef.current, [docId]: nextDoc };
+    }
+    setOptimisticScores((prev) => {
+      if (!prev[docId] || !Object.prototype.hasOwnProperty.call(prev[docId], holeKey)) return prev;
+      const copy = { ...prev, [docId]: { ...prev[docId] } };
+      delete copy[docId][holeKey];
+      return copy;
+    });
+  }, []);
+
+  const scheduleDebouncedScoreWrite = useCallback((writeKey, flushFn, delayMs = 400) => {
+    const existing = pendingScoreWritesRef.current[writeKey];
+    if (existing?.timerId) clearTimeout(existing.timerId);
+
+    const runFlush = () => {
+      if (pendingScoreWritesRef.current[writeKey]) {
+        delete pendingScoreWritesRef.current[writeKey];
+        setPendingDebouncedCount(Object.keys(pendingScoreWritesRef.current).length);
+      }
+      return flushFn();
+    };
+
+    const timerId = setTimeout(runFlush, delayMs);
+    pendingScoreWritesRef.current[writeKey] = { timerId, flush: runFlush };
+    setPendingDebouncedCount(Object.keys(pendingScoreWritesRef.current).length);
+  }, []);
+
   const handleScoreChange = async (rosterPlayer, holeIdx, delta, explicitScore = null) => {
     const check = canEditPlayerScore(rosterPlayer);
     if (!check.allowed) {
@@ -697,13 +938,19 @@ export default function App() {
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const docId = `${activeEvent.id}__${activeRound.id}__${rosterPlayer.playerId}`;
     const holeKey = `h${hole.number}`;
-    const currentVal = getHoleScoreFromMap(
-      effectiveScoresMap,
-      activeEvent.id,
-      activeRound.id,
-      rosterPlayer.playerId,
-      hole.number
-    );
+
+    // Read synchronously from optimisticScoresRef first so rapid back-to-back taps never lose increments
+    const optDoc = optimisticScoresRef.current[docId];
+    const currentVal =
+      optDoc && Object.prototype.hasOwnProperty.call(optDoc, holeKey)
+        ? optDoc[holeKey]
+        : getHoleScoreFromMap(
+            effectiveScoresMap,
+            activeEvent.id,
+            activeRound.id,
+            rosterPlayer.playerId,
+            hole.number
+          );
 
     const nextVal =
       explicitScore !== null && explicitScore !== undefined
@@ -714,87 +961,97 @@ export default function App() {
           : hole.par
         : Math.max(1, Math.min(15, currentVal + delta));
 
-    setOptimisticScores((prev) => ({
-      ...prev,
-      [docId]: { ...(prev[docId] || {}), [holeKey]: nextVal }
-    }));
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setOfflineSavedCount((c) => c + 1);
-    }
+    const seq = ++writeSeqRef.current;
+    setOptimisticHole(docId, holeKey, nextVal, seq);
 
-    const term = getScoreTerm(nextVal, hole.par);
-    const actId = `act_${activeEvent.id}_${activeRound.id}_${rosterPlayer.playerId}_h${hole.number}`;
-    const msg =
-      nextVal - hole.par <= -1
-        ? `${rosterPlayer.name} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
-        : `${rosterPlayer.name} scored ${nextVal} (${term}) on Hole ${hole.number}`;
+    const eventSnap = activeEvent;
+    const roundSnap = activeRound;
+    const courseSnap = activeCourse;
+    const editorName = playingAsPlayer?.name || 'Player';
+    const sessionId = clientSessionIdRef.current;
+    const writeKey = `p:${docId}__${holeKey}`;
 
-    try {
-      await Promise.all([
-        setDoc(
-          publicDoc('golf_scores', docId),
-          {
-            eventId: activeEvent.id,
-            roundId: activeRound.id,
-            playerId: rosterPlayer.playerId,
-            [holeKey]: nextVal,
-            updatedAt: Date.now(),
-            updatedBy: playingAsPlayer?.name || 'Player'
-          },
-          { merge: true }
-        ),
-        setDoc(publicDoc('golf_activity', actId), {
-          eventId: activeEvent.id,
-          roundId: activeRound.id,
-          playerId: rosterPlayer.playerId,
-          playerName: rosterPlayer.name,
-          holeNumber: hole.number,
-          gross: nextVal,
-          par: hole.par,
-          term,
-          message: msg,
-          createdAt: Date.now()
-        })
-      ]);
+    scheduleDebouncedScoreWrite(
+      writeKey,
+      async () => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setOfflineSavedCount((c) => c + 1);
+        }
 
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        if (copy[docId]) delete copy[docId][holeKey];
-        return copy;
-      });
+        const term = getScoreTerm(nextVal, hole.par);
+        const actId = `act_${eventSnap.id}_${roundSnap.id}_${rosterPlayer.playerId}_h${hole.number}`;
+        const msg =
+          nextVal - hole.par <= -1
+            ? `${rosterPlayer.name} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
+            : `${rosterPlayer.name} scored ${nextVal} (${term}) on Hole ${hole.number}`;
 
-      scheduleHoleAutoAlert({
-        eventId: activeEvent.id,
-        roundId: activeRound.id,
-        roundName: activeRound.name || '',
-        targetKey: rosterPlayer.playerId,
-        subjectName: rosterPlayer.name,
-        holeNumber: hole.number,
-        gross: nextVal,
-        par: hole.par,
-        isTeam: false
-      });
+        try {
+          await Promise.all([
+            setDoc(
+              publicDoc('golf_scores', docId),
+              {
+                eventId: eventSnap.id,
+                roundId: roundSnap.id,
+                playerId: rosterPlayer.playerId,
+                [holeKey]: nextVal,
+                updatedAt: Date.now(),
+                updatedBy: editorName,
+                updatedBySession: sessionId
+              },
+              { merge: true }
+            ),
+            setDoc(publicDoc('golf_activity', actId), {
+              eventId: eventSnap.id,
+              roundId: roundSnap.id,
+              playerId: rosterPlayer.playerId,
+              playerName: rosterPlayer.name,
+              holeNumber: hole.number,
+              gross: nextVal,
+              par: hole.par,
+              term,
+              message: msg,
+              createdAt: Date.now()
+            })
+          ]);
 
-      const prevPlayerArr = Array.isArray((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId])
-        ? [...(scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId]]
-        : Array(18).fill(null);
-      prevPlayerArr[holeIdx] = nextVal;
-      const nextRoundScores = {
-        ...(scoresByRoundId[activeRound.id] || {}),
-        [rosterPlayer.playerId]: prevPlayerArr
-      };
-      scheduleMatchCloseoutAlerts({
-        event: activeEvent,
-        round: activeRound,
-        course: activeCourse,
-        nextRoundScores
-      });
-    } catch (err) {
-      console.error('Score update failed:', err);
-      if (typeof navigator === 'undefined' || navigator.onLine) {
-        showToast('Sync error — retrying...', 'error');
-      }
-    }
+          clearOptimisticHoleIfCurrent(docId, holeKey, seq);
+
+          scheduleHoleAutoAlert({
+            eventId: eventSnap.id,
+            roundId: roundSnap.id,
+            roundName: roundSnap.name || '',
+            targetKey: rosterPlayer.playerId,
+            subjectName: rosterPlayer.name,
+            holeNumber: hole.number,
+            gross: nextVal,
+            par: hole.par,
+            isTeam: false
+          });
+
+          const latestRoundScores = scoresByRoundIdRef.current[roundSnap.id] || {};
+          const prevPlayerArr = Array.isArray(latestRoundScores[rosterPlayer.playerId])
+            ? [...latestRoundScores[rosterPlayer.playerId]]
+            : Array(18).fill(null);
+          prevPlayerArr[holeIdx] = nextVal;
+          const nextRoundScores = {
+            ...latestRoundScores,
+            [rosterPlayer.playerId]: prevPlayerArr
+          };
+          scheduleMatchCloseoutAlerts({
+            event: eventSnap,
+            round: roundSnap,
+            course: courseSnap,
+            nextRoundScores
+          });
+        } catch (err) {
+          console.error('Score update failed:', err);
+          if (typeof navigator === 'undefined' || navigator.onLine) {
+            showToast('Sync error — retrying...', 'error');
+          }
+        }
+      },
+      400
+    );
   };
 
   const handleClearHoleScore = async (rosterPlayer, holeIdx) => {
@@ -809,58 +1066,68 @@ export default function App() {
     const docId = `${activeEvent.id}__${activeRound.id}__${rosterPlayer.playerId}`;
     const holeKey = `h${hole.number}`;
 
-    setOptimisticScores((prev) => ({
-      ...prev,
-      [docId]: { ...(prev[docId] || {}), [holeKey]: null }
-    }));
+    const seq = ++writeSeqRef.current;
+    setOptimisticHole(docId, holeKey, null, seq);
 
-    try {
-      await setDoc(
-        publicDoc('golf_scores', docId),
-        {
-          eventId: activeEvent.id,
-          roundId: activeRound.id,
-          playerId: rosterPlayer.playerId,
-          [holeKey]: null,
-          updatedAt: Date.now()
-        },
-        { merge: true }
-      );
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        if (copy[docId]) delete copy[docId][holeKey];
-        return copy;
-      });
+    const eventSnap = activeEvent;
+    const roundSnap = activeRound;
+    const courseSnap = activeCourse;
+    const editorName = playingAsPlayer?.name || 'Player';
+    const sessionId = clientSessionIdRef.current;
+    const writeKey = `p:${docId}__${holeKey}`;
 
-      scheduleHoleAutoAlert({
-        eventId: activeEvent.id,
-        roundId: activeRound.id,
-        roundName: activeRound.name || '',
-        targetKey: rosterPlayer.playerId,
-        subjectName: rosterPlayer.name,
-        holeNumber: hole.number,
-        gross: null,
-        par: hole.par,
-        isTeam: false
-      });
+    scheduleDebouncedScoreWrite(
+      writeKey,
+      async () => {
+        try {
+          await setDoc(
+            publicDoc('golf_scores', docId),
+            {
+              eventId: eventSnap.id,
+              roundId: roundSnap.id,
+              playerId: rosterPlayer.playerId,
+              [holeKey]: null,
+              updatedAt: Date.now(),
+              updatedBy: editorName,
+              updatedBySession: sessionId
+            },
+            { merge: true }
+          );
+          clearOptimisticHoleIfCurrent(docId, holeKey, seq);
 
-      const prevPlayerArr = Array.isArray((scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId])
-        ? [...(scoresByRoundId[activeRound.id] || {})[rosterPlayer.playerId]]
-        : Array(18).fill(null);
-      prevPlayerArr[holeIdx] = null;
-      const nextRoundScores = {
-        ...(scoresByRoundId[activeRound.id] || {}),
-        [rosterPlayer.playerId]: prevPlayerArr
-      };
-      scheduleMatchCloseoutAlerts({
-        event: activeEvent,
-        round: activeRound,
-        course: activeCourse,
-        nextRoundScores
-      });
-    } catch (err) {
-      console.error('Clear score error:', err);
-    }
+          scheduleHoleAutoAlert({
+            eventId: eventSnap.id,
+            roundId: roundSnap.id,
+            roundName: roundSnap.name || '',
+            targetKey: rosterPlayer.playerId,
+            subjectName: rosterPlayer.name,
+            holeNumber: hole.number,
+            gross: null,
+            par: hole.par,
+            isTeam: false
+          });
+
+          const latestRoundScores = scoresByRoundIdRef.current[roundSnap.id] || {};
+          const prevPlayerArr = Array.isArray(latestRoundScores[rosterPlayer.playerId])
+            ? [...latestRoundScores[rosterPlayer.playerId]]
+            : Array(18).fill(null);
+          prevPlayerArr[holeIdx] = null;
+          const nextRoundScores = {
+            ...latestRoundScores,
+            [rosterPlayer.playerId]: prevPlayerArr
+          };
+          scheduleMatchCloseoutAlerts({
+            event: eventSnap,
+            round: roundSnap,
+            course: courseSnap,
+            nextRoundScores
+          });
+        } catch (err) {
+          console.error('Clear score error:', err);
+        }
+      },
+      250
+    );
   };
 
   const handleFillBlankPars = async (playersToFill, holeIdx) => {
@@ -879,6 +1146,7 @@ export default function App() {
       return;
     }
     if (!user || !activeEvent || !activeRound) return;
+    flushAllPendingScoreWrites();
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
     const batch = writeBatch(db);
@@ -903,7 +1171,8 @@ export default function App() {
             playerId: rp.playerId,
             [holeKey]: hole.par,
             updatedAt: Date.now(),
-            updatedBy: playingAsPlayer?.name || 'Group'
+            updatedBy: playingAsPlayer?.name || 'Group',
+            updatedBySession: clientSessionIdRef.current
           },
           { merge: true }
         );
@@ -923,7 +1192,7 @@ export default function App() {
       );
       try {
         await batch.commit();
-        const nextRoundScores = { ...(scoresByRoundId[activeRound.id] || {}) };
+        const nextRoundScores = { ...(scoresByRoundIdRef.current[activeRound.id] || {}) };
         filledPlayerIds.forEach((pid) => {
           const arr = Array.isArray(nextRoundScores[pid])
             ? [...nextRoundScores[pid]]
@@ -1241,14 +1510,16 @@ export default function App() {
     }
     const targetEv = events.find((e) => e.id === eventId);
     try {
+      const [scoreSnap, actSnap, msgSnap] = await Promise.all([
+        getDocs(query(publicCol('golf_scores'), where('eventId', '==', eventId))),
+        getDocs(query(publicCol('golf_activity'), where('eventId', '==', eventId))),
+        getDocs(query(publicCol('golf_messages'), where('eventId', '==', eventId)))
+      ]);
       const refsToDelete = [
         publicDoc('golf_events', eventId),
-        ...Object.keys(scoresMap)
-          .filter((docId) => docId.startsWith(`${eventId}__`))
-          .map((docId) => publicDoc('golf_scores', docId)),
-        ...activities
-          .filter((act) => act.eventId === eventId)
-          .map((act) => publicDoc('golf_activity', act.id))
+        ...scoreSnap.docs.map((d) => d.ref),
+        ...actSnap.docs.map((d) => d.ref),
+        ...msgSnap.docs.map((d) => d.ref)
       ];
 
       const CHUNK_SIZE = 400;
@@ -1425,6 +1696,10 @@ export default function App() {
     });
     return byRound;
   }, [activeEvent, effectiveScoresMap]);
+
+  useEffect(() => {
+    scoresByRoundIdRef.current = scoresByRoundId;
+  }, [scoresByRoundId]);
 
   const courseByRoundId = useMemo(() => {
     if (!activeEvent) return {};
@@ -1797,7 +2072,7 @@ export default function App() {
     const cleanBody = (body || '').trim();
     const validPhoto =
       typeof photoDataUrl === 'string' &&
-      photoDataUrl.startsWith('data:image/') &&
+      /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoDataUrl) &&
       photoDataUrl.length <= 560000
         ? photoDataUrl
         : null;
@@ -2110,7 +2385,14 @@ export default function App() {
     if (!user || !activeEvent || !activeRound || !pair?.playerIds?.length) return;
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
-    const currentVal = getPairHoleGross(pair.playerIds, hole.number);
+
+    // Read synchronously from optimisticScoresRef first so rapid taps increment accurately
+    const firstDocId = `${activeEvent.id}__${activeRound.id}__${pair.playerIds[0]}`;
+    const optDoc = optimisticScoresRef.current[firstDocId];
+    const currentVal =
+      optDoc && Object.prototype.hasOwnProperty.call(optDoc, holeKey)
+        ? optDoc[holeKey]
+        : getPairHoleGross(pair.playerIds, hole.number);
 
     const nextVal =
       explicitScore !== null && explicitScore !== undefined
@@ -2121,82 +2403,89 @@ export default function App() {
           : hole.par
         : Math.max(1, Math.min(15, currentVal + delta));
 
-    setOptimisticScores((prev) => {
-      const next = { ...prev };
-      pair.playerIds.forEach((pid) => {
-        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-        next[docId] = { ...(next[docId] || {}), [holeKey]: nextVal };
-      });
-      return next;
+    const seq = ++writeSeqRef.current;
+    pair.playerIds.forEach((pid) => {
+      const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+      setOptimisticHole(docId, holeKey, nextVal, seq);
     });
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setOfflineSavedCount((c) => c + 1);
-    }
 
-    const term = getScoreTerm(nextVal, hole.par);
-    const actId = `act_${activeEvent.id}_${activeRound.id}_${pair.key}_h${hole.number}`;
-    const msg =
-      nextVal - hole.par <= -1
-        ? `${pair.label} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
-        : `${pair.label} scored ${nextVal} (${term}) on Hole ${hole.number}`;
+    const eventSnap = activeEvent;
+    const roundSnap = activeRound;
+    const editorName = playingAsPlayer?.name || 'Pair';
+    const sessionId = clientSessionIdRef.current;
+    const writeKey = `pair:${eventSnap.id}__${roundSnap.id}__${pair.key}__${holeKey}`;
 
-    try {
-      const batch = writeBatch(db);
-      pair.playerIds.forEach((pid) => {
-        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-        batch.set(
-          publicDoc('golf_scores', docId),
-          {
-            eventId: activeEvent.id,
-            roundId: activeRound.id,
-            playerId: pid,
-            [holeKey]: nextVal,
-            updatedAt: Date.now(),
-            updatedBy: playingAsPlayer?.name || 'Pair'
-          },
-          { merge: true }
-        );
-      });
-      batch.set(publicDoc('golf_activity', actId), {
-        eventId: activeEvent.id,
-        roundId: activeRound.id,
-        playerId: pair.playerIds[0],
-        playerName: pair.label,
-        holeNumber: hole.number,
-        gross: nextVal,
-        par: hole.par,
-        term,
-        message: msg,
-        createdAt: Date.now()
-      });
-      await batch.commit();
+    scheduleDebouncedScoreWrite(
+      writeKey,
+      async () => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setOfflineSavedCount((c) => c + 1);
+        }
 
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        pair.playerIds.forEach((pid) => {
-          const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-          if (copy[docId]) delete copy[docId][holeKey];
-        });
-        return copy;
-      });
+        const term = getScoreTerm(nextVal, hole.par);
+        const actId = `act_${eventSnap.id}_${roundSnap.id}_${pair.key}_h${hole.number}`;
+        const msg =
+          nextVal - hole.par <= -1
+            ? `${pair.label} posted a ${term} (${nextVal}) on Hole ${hole.number}!`
+            : `${pair.label} scored ${nextVal} (${term}) on Hole ${hole.number}`;
 
-      scheduleHoleAutoAlert({
-        eventId: activeEvent.id,
-        roundId: activeRound.id,
-        roundName: activeRound.name || '',
-        targetKey: pair.key,
-        subjectName: pair.label,
-        holeNumber: hole.number,
-        gross: nextVal,
-        par: hole.par,
-        isTeam: true
-      });
-    } catch (err) {
-      console.error('Pair score update failed:', err);
-      if (typeof navigator === 'undefined' || navigator.onLine) {
-        showToast('Sync error — retrying...', 'error');
-      }
-    }
+        try {
+          const batch = writeBatch(db);
+          pair.playerIds.forEach((pid) => {
+            const docId = `${eventSnap.id}__${roundSnap.id}__${pid}`;
+            batch.set(
+              publicDoc('golf_scores', docId),
+              {
+                eventId: eventSnap.id,
+                roundId: roundSnap.id,
+                playerId: pid,
+                [holeKey]: nextVal,
+                updatedAt: Date.now(),
+                updatedBy: editorName,
+                updatedBySession: sessionId
+              },
+              { merge: true }
+            );
+          });
+          batch.set(publicDoc('golf_activity', actId), {
+            eventId: eventSnap.id,
+            roundId: roundSnap.id,
+            playerId: pair.playerIds[0],
+            playerName: pair.label,
+            holeNumber: hole.number,
+            gross: nextVal,
+            par: hole.par,
+            term,
+            message: msg,
+            createdAt: Date.now()
+          });
+          await batch.commit();
+
+          pair.playerIds.forEach((pid) => {
+            const docId = `${eventSnap.id}__${roundSnap.id}__${pid}`;
+            clearOptimisticHoleIfCurrent(docId, holeKey, seq);
+          });
+
+          scheduleHoleAutoAlert({
+            eventId: eventSnap.id,
+            roundId: roundSnap.id,
+            roundName: roundSnap.name || '',
+            targetKey: pair.key,
+            subjectName: pair.label,
+            holeNumber: hole.number,
+            gross: nextVal,
+            par: hole.par,
+            isTeam: true
+          });
+        } catch (err) {
+          console.error('Pair score update failed:', err);
+          if (typeof navigator === 'undefined' || navigator.onLine) {
+            showToast('Sync error — retrying...', 'error');
+          }
+        }
+      },
+      400
+    );
   };
 
   const handleClearPairHoleScore = async (pair, holeIdx) => {
@@ -2210,56 +2499,63 @@ export default function App() {
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
 
-    setOptimisticScores((prev) => {
-      const next = { ...prev };
-      pair.playerIds.forEach((pid) => {
-        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-        next[docId] = { ...(next[docId] || {}), [holeKey]: null };
-      });
-      return next;
+    const seq = ++writeSeqRef.current;
+    pair.playerIds.forEach((pid) => {
+      const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
+      setOptimisticHole(docId, holeKey, null, seq);
     });
 
-    try {
-      const batch = writeBatch(db);
-      pair.playerIds.forEach((pid) => {
-        const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-        batch.set(
-          publicDoc('golf_scores', docId),
-          {
-            eventId: activeEvent.id,
-            roundId: activeRound.id,
-            playerId: pid,
-            [holeKey]: null,
-            updatedAt: Date.now()
-          },
-          { merge: true }
-        );
-      });
-      await batch.commit();
+    const eventSnap = activeEvent;
+    const roundSnap = activeRound;
+    const editorName = playingAsPlayer?.name || 'Pair';
+    const sessionId = clientSessionIdRef.current;
+    const writeKey = `pair:${eventSnap.id}__${roundSnap.id}__${pair.key}__${holeKey}`;
 
-      setOptimisticScores((prev) => {
-        const copy = { ...prev };
-        pair.playerIds.forEach((pid) => {
-          const docId = `${activeEvent.id}__${activeRound.id}__${pid}`;
-          if (copy[docId]) delete copy[docId][holeKey];
-        });
-        return copy;
-      });
+    scheduleDebouncedScoreWrite(
+      writeKey,
+      async () => {
+        try {
+          const batch = writeBatch(db);
+          pair.playerIds.forEach((pid) => {
+            const docId = `${eventSnap.id}__${roundSnap.id}__${pid}`;
+            batch.set(
+              publicDoc('golf_scores', docId),
+              {
+                eventId: eventSnap.id,
+                roundId: roundSnap.id,
+                playerId: pid,
+                [holeKey]: null,
+                updatedAt: Date.now(),
+                updatedBy: editorName,
+                updatedBySession: sessionId
+              },
+              { merge: true }
+            );
+          });
+          await batch.commit();
 
-      scheduleHoleAutoAlert({
-        eventId: activeEvent.id,
-        roundId: activeRound.id,
-        roundName: activeRound.name || '',
-        targetKey: pair.key,
-        subjectName: pair.label,
-        holeNumber: hole.number,
-        gross: null,
-        par: hole.par,
-        isTeam: true
-      });
-    } catch (err) {
-      console.error('Clear pair score error:', err);
-    }
+          pair.playerIds.forEach((pid) => {
+            const docId = `${eventSnap.id}__${roundSnap.id}__${pid}`;
+            clearOptimisticHoleIfCurrent(docId, holeKey, seq);
+          });
+
+          scheduleHoleAutoAlert({
+            eventId: eventSnap.id,
+            roundId: roundSnap.id,
+            roundName: roundSnap.name || '',
+            targetKey: pair.key,
+            subjectName: pair.label,
+            holeNumber: hole.number,
+            gross: null,
+            par: hole.par,
+            isTeam: true
+          });
+        } catch (err) {
+          console.error('Clear pair score error:', err);
+        }
+      },
+      250
+    );
   };
 
   const handleFillBlankPairPars = async (pairsToFill, holeIdx) => {
@@ -2278,6 +2574,7 @@ export default function App() {
       return;
     }
     if (!user || !activeEvent || !activeRound) return;
+    flushAllPendingScoreWrites();
     const hole = (activeCourse.holes || DEFAULT_PAR72_HOLES)[holeIdx];
     const holeKey = `h${hole.number}`;
     const batch = writeBatch(db);
@@ -2295,7 +2592,8 @@ export default function App() {
               playerId: pid,
               [holeKey]: hole.par,
               updatedAt: Date.now(),
-              updatedBy: playingAsPlayer?.name || 'Group'
+              updatedBy: playingAsPlayer?.name || 'Group',
+              updatedBySession: clientSessionIdRef.current
             },
             { merge: true }
           );
@@ -2729,18 +3027,39 @@ export default function App() {
                       </p>
                     )}
                   </div>
-                  {activeEvent.photoAlbumUrl && (
-                    <a
-                      href={activeEvent.photoAlbumUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold ${theme.headerBg} text-white hover:opacity-95 shrink-0`}
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      Trip Photo Album
-                      <ExternalLink className="w-3 h-3 opacity-80" />
-                    </a>
-                  )}
+                  {(() => {
+                    const rawUrl = String(activeEvent.photoAlbumUrl || '').trim();
+                    if (!rawUrl) return null;
+                    let safeHref = null;
+                    try {
+                      const candidate = /^https?:\/\//i.test(rawUrl)
+                        ? rawUrl
+                        : /^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(rawUrl)
+                        ? `https://${rawUrl}`
+                        : null;
+                      if (candidate) {
+                        const parsed = new URL(candidate);
+                        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                          safeHref = parsed.toString();
+                        }
+                      }
+                    } catch {
+                      safeHref = null;
+                    }
+                    if (!safeHref) return null;
+                    return (
+                      <a
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold ${theme.headerBg} text-white hover:opacity-95 shrink-0`}
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        Trip Photo Album
+                        <ExternalLink className="w-3 h-3 opacity-80" />
+                      </a>
+                    );
+                  })()}
                 </div>
 
                 {isSpectator && (activeEvent.rounds || []).length > 0 && (
@@ -2974,8 +3293,11 @@ export default function App() {
               }
             }}
             isOnline={isOnline}
-            hasPendingWrites={hasPendingWrites}
+            hasPendingWrites={hasPendingWrites || pendingDebouncedCount > 0}
             offlineSavedCount={offlineSavedCount}
+            remoteHoleEdits={remoteHoleEdits}
+            recentRemoteBanner={recentRemoteBanner}
+            onDismissRemoteBanner={() => setRecentRemoteBanner(null)}
             onPostTrashTalk={handlePostTrashTalk}
             keepAwake={keepAwake}
             onToggleKeepAwake={toggleKeepAwake}
@@ -2993,7 +3315,7 @@ export default function App() {
             activeEvent={activeEvent}
             courses={courses}
             masterPlayers={masterPlayers}
-            scoresMap={effectiveScoresMap}
+            scoresMap={allEventsScoresMap}
             handleSelectEvent={handleSelectEvent}
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
             handleAddPastChampion={handleAddPastChampion}
@@ -3016,7 +3338,7 @@ export default function App() {
             activeEvent={activeEvent}
             courses={courses}
             masterPlayers={masterPlayers}
-            scoresMap={effectiveScoresMap}
+            scoresMap={allEventsScoresMap}
             applyQuickTemplate={applyQuickTemplate}
             handleSelectEvent={handleSelectEvent}
             handleDeleteEvent={handleDeleteEvent}
@@ -3090,7 +3412,7 @@ export default function App() {
         activeRound={activeRound}
         activeCourse={activeCourse}
         courses={courses}
-        effectiveScoresMap={effectiveScoresMap}
+        effectiveScoresMap={allEventsScoresMap}
         playingAsPlayer={playingAsPlayer}
         showPlayingAsModal={showPlayingAsModal}
         setShowPlayingAsModal={setShowPlayingAsModal}

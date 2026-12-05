@@ -4,7 +4,7 @@
 // Set Active round), Master Club Roster (decimal Handicap Index), and Course Library
 // (editable Rating & Slope per tee + AI Scanner).
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -118,6 +118,48 @@ export default function SetupTab({
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState('');
   const [scannedDraft, setScannedDraft] = useState(null);
+
+  const [tripInfoDraft, setTripInfoDraft] = useState(() => ({
+    location: activeEvent?.location || '',
+    datesLabel: activeEvent?.datesLabel || '',
+    photoAlbumUrl: activeEvent?.photoAlbumUrl || '',
+    tripNotes: activeEvent?.tripNotes || ''
+  }));
+  const tripInfoTimerRef = useRef(null);
+
+  useEffect(() => {
+    setTripInfoDraft({
+      location: activeEvent?.location || '',
+      datesLabel: activeEvent?.datesLabel || '',
+      photoAlbumUrl: activeEvent?.photoAlbumUrl || '',
+      tripNotes: activeEvent?.tripNotes || ''
+    });
+  }, [activeEvent?.id, activeEvent?.location, activeEvent?.datesLabel, activeEvent?.photoAlbumUrl, activeEvent?.tripNotes]);
+
+  useEffect(() => {
+    return () => {
+      if (tripInfoTimerRef.current) clearTimeout(tripInfoTimerRef.current);
+    };
+  }, []);
+
+  const handleTripInfoChange = (field, value) => {
+    setTripInfoDraft((prev) => ({ ...prev, [field]: value }));
+    if (tripInfoTimerRef.current) clearTimeout(tripInfoTimerRef.current);
+    tripInfoTimerRef.current = setTimeout(() => {
+      updateActiveEventDoc({ [field]: value });
+    }, 500);
+  };
+
+  const handleTripInfoBlur = (field) => {
+    if (tripInfoTimerRef.current) {
+      clearTimeout(tripInfoTimerRef.current);
+      tripInfoTimerRef.current = null;
+    }
+    const val = tripInfoDraft[field] || '';
+    if ((activeEvent?.[field] || '') !== val) {
+      updateActiveEventDoc({ [field]: val });
+    }
+  };
   const [showYardagesByCourseId, setShowYardagesByCourseId] = useState({});
   const [selectedTeeByCourseId, setSelectedTeeByCourseId] = useState({});
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState(null);
@@ -643,8 +685,9 @@ export default function SetupTab({
                 <input
                   type="text"
                   placeholder="e.g., Pinehurst, NC"
-                  value={activeEvent.location || ''}
-                  onChange={(e) => updateActiveEventDoc({ location: e.target.value })}
+                  value={tripInfoDraft.location}
+                  onChange={(e) => handleTripInfoChange('location', e.target.value)}
+                  onBlur={() => handleTripInfoBlur('location')}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
                 />
               </div>
@@ -655,8 +698,9 @@ export default function SetupTab({
                 <input
                   type="text"
                   placeholder="e.g., May 14–17, 2026"
-                  value={activeEvent.datesLabel || ''}
-                  onChange={(e) => updateActiveEventDoc({ datesLabel: e.target.value })}
+                  value={tripInfoDraft.datesLabel}
+                  onChange={(e) => handleTripInfoChange('datesLabel', e.target.value)}
+                  onBlur={() => handleTripInfoBlur('datesLabel')}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
                 />
               </div>
@@ -667,8 +711,9 @@ export default function SetupTab({
                 <input
                   type="url"
                   placeholder="https://photos.app.goo.gl/..."
-                  value={activeEvent.photoAlbumUrl || ''}
-                  onChange={(e) => updateActiveEventDoc({ photoAlbumUrl: e.target.value })}
+                  value={tripInfoDraft.photoAlbumUrl}
+                  onChange={(e) => handleTripInfoChange('photoAlbumUrl', e.target.value)}
+                  onBlur={() => handleTripInfoBlur('photoAlbumUrl')}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
                 />
               </div>
@@ -679,8 +724,9 @@ export default function SetupTab({
                 <textarea
                   rows={2}
                   placeholder="e.g., Tee times start at 8:00 AM daily. Follow along live!"
-                  value={activeEvent.tripNotes || ''}
-                  onChange={(e) => updateActiveEventDoc({ tripNotes: e.target.value })}
+                  value={tripInfoDraft.tripNotes}
+                  onChange={(e) => handleTripInfoChange('tripNotes', e.target.value)}
+                  onBlur={() => handleTripInfoBlur('tripNotes')}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
                 />
               </div>

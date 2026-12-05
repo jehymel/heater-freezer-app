@@ -80,7 +80,9 @@ export default function TrashTalkBoard({
 
   const tripPhotos = useMemo(() => {
     return eventTrashTalk.filter(
-      (m) => typeof m.photoDataUrl === 'string' && m.photoDataUrl.startsWith('data:image/')
+      (m) =>
+        typeof m.photoDataUrl === 'string' &&
+        /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(m.photoDataUrl)
     );
   }, [eventTrashTalk]);
 

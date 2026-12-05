@@ -112,6 +112,16 @@ async function generateWithRetry(ai, params, maxRetries = 2) {
   throw lastError;
 }
 
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+const MAX_IMAGE_BASE64_LENGTH = 14 * 1024 * 1024;
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -129,6 +139,14 @@ export default async function handler(req, res) {
     if (!imageBase64 || typeof imageBase64 !== 'string') {
       return res.status(400).json({ error: 'No scorecard image provided.' });
     }
+    const cleanMime = String(mimeType || 'image/jpeg').trim().toLowerCase();
+    if (!ALLOWED_IMAGE_MIMES.has(cleanMime)) {
+      return res.status(400).json({ error: 'Unsupported scorecard image format. Please upload a JPG, PNG, WebP, or HEIC photo.' });
+    }
+    const cleanBase64 = imageBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').trim();
+    if (!cleanBase64 || cleanBase64.length > MAX_IMAGE_BASE64_LENGTH) {
+      return res.status(400).json({ error: 'Scorecard image is empty or exceeds the maximum upload size.' });
+    }
 
     const ai = new GoogleGenAI({
       apiKey,
@@ -145,8 +163,8 @@ export default async function handler(req, res) {
         parts: [
           {
             inlineData: {
-              mimeType,
-              data: imageBase64,
+              mimeType: cleanMime === 'image/jpg' ? 'image/jpeg' : cleanMime,
+              data: cleanBase64,
             },
           },
           { text: SCORECARD_PROMPT },
@@ -164,7 +182,12 @@ export default async function handler(req, res) {
     }
 
     const cleanedText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    const parsed = JSON.parse(cleanedText);
+    let parsed;
+    try {
+      parsed = JSON.parse(cleanedText);
+    } catch {
+      return res.status(502).json({ error: 'Could not read structured course data from that photo. Please try a clearer image.' });
+    }
 
     const mensHoles = normalizeHoles(parsed.mensHoles);
     const womensHoles = normalizeHoles(parsed.womensHoles);

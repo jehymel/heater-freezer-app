@@ -3,7 +3,7 @@
 // Features realistic sample screen previews of every current feature with minimal text,
 // plus a Print / Save PDF button for sharing in group chats.
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -14,12 +14,13 @@ import {
   ClipboardList,
   CloudOff,
   Copy,
+  Download,
   Eye,
   Flame,
   LayoutGrid,
+  Loader2,
   Minus,
   Plus,
-  Printer,
   RotateCcw,
   Share2,
   Shield,
@@ -64,14 +65,25 @@ function SampleScoreCircle({ score, par }) {
 }
 
 export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
+  const [pdfStatus, setPdfStatus] = useState('idle'); // 'idle' | 'generating' | 'saved' | 'error'
+
   if (!isOpen) return null;
 
   const eventName = activeEvent?.name || 'The Sandhills Heater Classic';
   const joinCode = activeEvent?.joinCode || 'HEAT26';
 
-  const handlePrint = () => {
-    if (typeof window !== 'undefined' && typeof window.print === 'function') {
-      window.print();
+  const handleDownloadPdf = async () => {
+    if (pdfStatus === 'generating') return;
+    setPdfStatus('generating');
+    try {
+      const { downloadPlayerGuidePdf } = await import('./playerGuidePdf');
+      await downloadPlayerGuidePdf({ activeEvent });
+      setPdfStatus('saved');
+      setTimeout(() => setPdfStatus('idle'), 2600);
+    } catch (err) {
+      console.error('Player guide PDF generation failed:', err);
+      setPdfStatus('error');
+      setTimeout(() => setPdfStatus('idle'), 3000);
     }
   };
 
@@ -112,12 +124,35 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
             <div className="flex items-center gap-2 shrink-0 print:hidden">
               <button
                 type="button"
-                onClick={handlePrint}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#C8A24A] hover:bg-[#d4b05a] text-stone-950 text-xs font-extrabold shadow-xs transition-colors"
+                onClick={handleDownloadPdf}
+                disabled={pdfStatus === 'generating'}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold shadow-xs transition-colors ${
+                  pdfStatus === 'saved'
+                    ? 'bg-emerald-500 text-white'
+                    : pdfStatus === 'error'
+                    ? 'bg-red-200 text-red-950'
+                    : 'bg-[#C8A24A] hover:bg-[#d4b05a] text-stone-950'
+                } disabled:opacity-75`}
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Print / Save PDF</span>
-                <span className="sm:hidden">PDF</span>
+                {pdfStatus === 'generating' ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving…</span>
+                  </>
+                ) : pdfStatus === 'saved' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>PDF Saved</span>
+                  </>
+                ) : pdfStatus === 'error' ? (
+                  <span>Try Again</span>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Download PDF</span>
+                    <span className="sm:hidden">PDF</span>
+                  </>
+                )}
               </button>
               <button
                 type="button"
