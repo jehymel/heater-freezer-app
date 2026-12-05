@@ -499,7 +499,7 @@ export default function ClubStats({
             onClick={() => setSeriesFilter('heater')}
             className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 transition-all ${
               seriesFilter === 'heater'
-                ? 'bg-[#0B3D2E] text-white shadow-xs'
+                ? 'bg-[#8B1E24] text-white shadow-xs'
                 : 'text-stone-600 hover:text-stone-900'
             }`}
           >
@@ -546,7 +546,7 @@ export default function ClubStats({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="bg-white rounded-lg border border-stone-200 p-2.5 space-y-2">
-              <div className="text-[11px] font-bold text-[#0B3D2E] flex items-center gap-1">
+              <div className="text-[11px] font-bold text-[#8B1E24] flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5 text-[#C8A24A]" /> Heater Pre-App Record
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -656,7 +656,7 @@ export default function ClubStats({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
           {seriesFilter !== 'freezer' && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[#8B1E24] font-bold">
               <Crown className="w-3 h-3 text-[#C8A24A]" />
               {totalJackets} Heater Jacket{totalJackets === 1 ? '' : 's'}
             </span>
@@ -724,7 +724,7 @@ export default function ClubStats({
                         <button
                           type="button"
                           onClick={() => startEditingPlayer(row)}
-                          className="p-1 text-stone-400 hover:text-emerald-800 rounded hover:bg-stone-100"
+                          className={`p-1 text-stone-400 ${theme.primaryHoverText} rounded hover:bg-stone-100`}
                           title="Edit Pre-App / Manual W-L-H"
                         >
                           <Pencil className="w-3 h-3" />
@@ -758,7 +758,7 @@ export default function ClubStats({
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       {row.heaterJackets.length > 0 && (
                         <span
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0B3D2E] text-[#FBF9F2] text-[10px] font-bold"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#8B1E24] text-[#FBF9F2] text-[10px] font-bold"
                           title={`Heater Jacket Winner: ${row.heaterJackets.join(', ')}`}
                         >
                           <Crown className="w-3 h-3 text-[#C8A24A]" />

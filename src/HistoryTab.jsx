@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { Check, ChevronRight, Crown, Plus, Trash2, Trophy, X } from 'lucide-react';
 import ClubStats from './ClubStats';
+import { getEventTheme } from './seedData';
 
 export default function HistoryTab({
   theme,
@@ -84,7 +85,7 @@ export default function HistoryTab({
                 <button
                   type="button"
                   onClick={handleCompleteAndCrownChampion}
-                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#C8A24A] text-[#0B3D2E] hover:opacity-90"
+                  className={`text-xs font-bold px-3 py-1.5 rounded-lg ${theme.accentBg} ${theme.accentDarkText} hover:opacity-90`}
                 >
                   Crown {activeEvent.name} Winner
                 </button>
@@ -249,7 +250,7 @@ export default function HistoryTab({
                     </div>
                     <div className="text-xs text-stone-700 mt-1">
                       {ev.eventType === 'heater' ? 'Jacket Winner:' : 'Champion:'}{' '}
-                      <strong className="text-[#0B3D2E]">
+                      <strong className={getEventTheme(ev.eventType).primaryText}>
                         {ev.championSummary?.winnerName || 'TBD'}
                       </strong>
                       {ev.championSummary?.winningScoreLabel && (

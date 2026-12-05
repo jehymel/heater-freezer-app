@@ -391,7 +391,7 @@ export default function MyGolfCard({
             {activeRound.name} Net
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-xl font-extrabold text-[#0B3D2E] tabular-nums">
+            <span className={`text-xl font-extrabold ${theme.primaryText} tabular-nums`}>
               {roundStats.thru > 0 ? formatToPar(roundStats.netToPar) : '–'}
             </span>
             {roundStats.thru > 0 && (
@@ -430,7 +430,7 @@ export default function MyGolfCard({
         {/* 3. Career Match Play W-L-H */}
         <div className="p-3.5">
           <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1">
-            <Shield className="w-3 h-3 text-emerald-700" /> Career W–L–H
+            <Shield className={`w-3 h-3 ${theme.primaryIconText}`} /> Career W–L–H
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
             {careerStats.totalMatches > 0 ? (
@@ -467,7 +467,7 @@ export default function MyGolfCard({
               {careerStats.totalTitles}
             </span>
             {careerStats.heaterJackets.length > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0B3D2E] text-[#FBF9F2] text-[10px] font-bold">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#8B1E24] text-[#FBF9F2] text-[10px] font-bold">
                 <Flame className="w-3 h-3 text-[#C8A24A]" />
                 {careerStats.heaterJackets.length} Jacket{careerStats.heaterJackets.length > 1 ? 's' : ''}
               </span>
@@ -499,7 +499,7 @@ export default function MyGolfCard({
           <button
             type="button"
             onClick={onOpenScorecard}
-            className="font-bold text-[#0B3D2E] hover:underline inline-flex items-center gap-1"
+            className={`font-bold ${theme.primaryText} hover:underline inline-flex items-center gap-1`}
           >
             <ClipboardList className="w-3.5 h-3.5" /> Enter My Scores
           </button>

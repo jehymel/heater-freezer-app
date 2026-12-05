@@ -110,7 +110,7 @@ export default function SpectatorMessageBoard({
               value={senderName}
               onChange={(e) => setSenderName(e.target.value)}
               aria-label="Your name"
-              className="sm:col-span-1 px-3 py-2 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              className={`sm:col-span-1 px-3 py-2 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none focus:ring-2 ${theme.primaryFocusRing}`}
             />
             <input
               type="text"
@@ -120,7 +120,7 @@ export default function SpectatorMessageBoard({
               onChange={(e) => setBody(e.target.value)}
               aria-label="Message for golfers"
               required
-              className="sm:col-span-2 px-3 py-2 rounded-lg border border-stone-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              className={`sm:col-span-2 px-3 py-2 rounded-lg border border-stone-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 ${theme.primaryFocusRing}`}
             />
           </div>
           <div className="flex items-center justify-between gap-2">

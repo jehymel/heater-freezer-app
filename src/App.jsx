@@ -54,6 +54,7 @@ import {
 } from './formats';
 import {
   EVENT_THEMES,
+  getEventTheme,
   ROUND_FORMATS,
   TEAM_COLOR_PALETTE,
   DEFAULT_PAR72_HOLES,
@@ -474,7 +475,7 @@ export default function App() {
   }, [activeRound, coursesById, courses]);
 
   const theme = useMemo(
-    () => EVENT_THEMES[activeEvent?.eventType] || EVENT_THEMES.heater,
+    () => getEventTheme(activeEvent?.eventType),
     [activeEvent]
   );
 
@@ -2003,7 +2004,7 @@ export default function App() {
 
   if (loadingData || !activeEvent || !activeRound) {
     return (
-      <div className="min-h-screen bg-[#0B3D2E] text-[#FBF9F2] flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-screen bg-[#8B1E24] text-[#FBF9F2] flex flex-col items-center justify-center p-6 text-center">
         <div className="w-16 h-16 rounded-2xl bg-[#C8A24A]/20 border border-[#C8A24A] flex items-center justify-center mb-4 animate-pulse">
           <Flag className="w-8 h-8 text-[#C8A24A]" />
         </div>
@@ -2273,7 +2274,7 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-stone-700">
                       {activeEvent.location && (
                         <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                          <MapPin className={`w-3.5 h-3.5 ${theme.primaryIconText}`} />
                           {activeEvent.location}
                         </span>
                       )}
@@ -2316,14 +2317,14 @@ export default function App() {
                           onClick={() => setActiveRoundId(r.id)}
                           className={`text-left px-2.5 py-2 rounded-xl border text-xs transition-all ${
                             r.id === activeRound.id
-                              ? 'border-emerald-800 bg-emerald-50/50'
+                              ? `${theme.primaryBorder} ${theme.softBg50}`
                               : 'border-stone-200 bg-stone-50/60 hover:bg-stone-50'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-bold text-stone-900 truncate">{r.name}</span>
                             {isLive ? (
-                              <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                              <span className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded ${theme.livePill}`}>
                                 Live
                               </span>
                             ) : r.status === 'completed' ? (
@@ -2349,8 +2350,8 @@ export default function App() {
 
             {eventActivities.length > 0 && (
               <div className="bg-white rounded-xl px-3.5 py-2.5 border border-stone-200 shadow-xs flex items-center gap-2.5 overflow-hidden">
-                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 shrink-0">
-                  <Radio className="w-3 h-3 animate-pulse text-emerald-600" /> Live
+                <span className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${theme.livePill} shrink-0`}>
+                  <Radio className={`w-3 h-3 animate-pulse ${theme.liveIcon}`} /> Live
                 </span>
                 <div className="text-xs font-medium text-stone-700 truncate flex-1">
                   {eventActivities[0].message}
@@ -2362,6 +2363,7 @@ export default function App() {
             )}
 
             <ChampionshipBoard
+              theme={theme}
               rounds={activeEvent.rounds || []}
               teams={matchTeams}
               teamA={matchTeamA}
@@ -2389,7 +2391,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('matches')}
-                className="font-bold text-[#0B3D2E] hover:underline inline-flex items-center gap-1"
+                className={`font-bold ${theme.primaryText} hover:underline inline-flex items-center gap-1`}
               >
                 View Round Matches <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -2409,7 +2411,7 @@ export default function App() {
             {eventActivities.length > 1 && (
               <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs">
                 <div className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-2.5 flex items-center gap-1.5">
-                  <Radio className="w-3.5 h-3.5 text-emerald-600" />
+                  <Radio className={`w-3.5 h-3.5 ${theme.liveIcon}`} />
                   Live Course Updates
                 </div>
                 <div className="space-y-2">
@@ -2456,6 +2458,7 @@ export default function App() {
             </div>
 
             <RoundMatches
+              theme={theme}
               round={activeRound}
               teams={matchTeams}
               teamA={matchTeamA}
@@ -2488,7 +2491,7 @@ export default function App() {
             playingAsPlayer={playingAsPlayer}
             isCaptainsChoiceRound={isCaptainsChoiceRound}
             selectedMatchGroup={selectedMatchGroup}
-            scorecardFilter={playingAsPlayer && !commissionerUnlocked ? 'myGroup' : scorecardFilter}
+            scorecardFilter={scorecardFilter}
             setScorecardFilter={setScorecardFilter}
             roundPairCards={roundPairCards}
             filteredPairCards={filteredPairCards}

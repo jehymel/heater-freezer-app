@@ -165,7 +165,7 @@ export function ScoreBadge({ score, par, size = 'md' }) {
   if (diff <= -2) {
     return (
       <span
-        className={`inline-flex items-center justify-center rounded-full border-2 border-[#C8A24A] bg-[#C8A24A]/20 text-[#0B3D2E] ring-2 ring-[#0B3D2E] ring-offset-1 ${dims}`}
+        className={`inline-flex items-center justify-center rounded-full border-2 border-[#C8A24A] bg-[#C8A24A]/20 text-amber-950 ring-2 ring-[#C8A24A] ring-offset-1 ${dims}`}
         title={getScoreTerm(score, par)}
       >
         {score}
@@ -233,8 +233,8 @@ export function StrokeDots({ strokes }) {
 export function EventTypeBadge({ type }) {
   if (type === 'heater') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-800 border border-amber-500/40">
-        <Flame className="w-3 h-3 text-amber-600" /> The Heater
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-red-700/10 text-[#8B1E24] border border-red-700/30">
+        <Flame className="w-3 h-3 text-[#B91C1C]" /> The Heater
       </span>
     );
   }
@@ -246,7 +246,7 @@ export function EventTypeBadge({ type }) {
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-700/15 text-emerald-900 border border-emerald-700/30">
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-700/15 text-[#0B3D2E] border border-emerald-700/30">
       <Flag className="w-3 h-3 text-emerald-700" /> Club Event
     </span>
   );
@@ -396,16 +396,16 @@ export function PlayerScorecardModal({
                 <td className="py-2 px-2 font-bold bg-stone-50">{gSum || '–'}</td>
               </tr>
               <tr className="bg-[#FBF9F2]">
-                <td className="py-1.5 px-2 text-left font-bold text-[#0B3D2E]">Net</td>
+                <td className={`py-1.5 px-2 text-left font-bold ${theme.primaryText}`}>Net</td>
                 {slice.map((h, idx) => {
                   const n = stats.netByHole[startIdx + idx];
                   return (
-                    <td key={h.number} className="py-1.5 px-1 font-semibold text-[#0B3D2E]">
+                    <td key={h.number} className={`py-1.5 px-1 font-semibold ${theme.primaryText}`}>
                       {n !== null ? n : '–'}
                     </td>
                   );
                 })}
-                <td className="py-1.5 px-2 font-bold text-[#0B3D2E] bg-[#0B3D2E]/5">
+                <td className={`py-1.5 px-2 font-bold ${theme.primaryText} ${theme.softBg50}`}>
                   {nSum || '–'}
                 </td>
               </tr>
@@ -493,7 +493,7 @@ export function PlayerScorecardModal({
           </div>
           <div>
             <div className="text-[10px] uppercase font-semibold text-stone-500">Net</div>
-            <div className="text-base font-bold text-[#0B3D2E]">
+            <div className={`text-base font-bold ${theme.primaryText}`}>
               {stats.netTotal || '–'}{' '}
               <span className="text-xs">({formatToPar(stats.netToPar)})</span>
             </div>

@@ -383,7 +383,7 @@ export default function SetupTab({
               <button
                 disabled={!commissionerUnlocked}
                 onClick={() => applyQuickTemplate('heater')}
-                className="p-3 rounded-xl border border-amber-300 bg-gradient-to-br from-[#0B3D2E] to-[#14533C] text-white text-left hover:opacity-95 disabled:opacity-50 transition-all"
+                className="p-3 rounded-xl border border-amber-300 bg-gradient-to-br from-[#8B1E24] to-[#B42830] text-white text-left hover:opacity-95 disabled:opacity-50 transition-all"
               >
                 <div className="flex items-center gap-1.5 font-bold text-sm">
                   <Flame className="w-4 h-4 text-[#C8A24A]" /> New Heater
@@ -409,12 +409,12 @@ export default function SetupTab({
               <button
                 disabled={!commissionerUnlocked}
                 onClick={() => applyQuickTemplate('custom')}
-                className="p-3 rounded-xl border border-stone-300 bg-stone-50 text-stone-900 text-left hover:bg-stone-100 disabled:opacity-50 transition-all"
+                className="p-3 rounded-xl border border-amber-300/70 bg-gradient-to-br from-[#0B3D2E] to-[#14533C] text-white text-left hover:opacity-95 disabled:opacity-50 transition-all"
               >
                 <div className="flex items-center gap-1.5 font-bold text-sm">
-                  <Layers className="w-4 h-4 text-emerald-700" /> Custom / Clone
+                  <Layers className="w-4 h-4 text-[#C8A24A]" /> Custom / Clone
                 </div>
-                <div className="text-[11px] text-stone-500 mt-1">
+                <div className="text-[11px] text-white/75 mt-1">
                   1–6 Rounds • Any Format &amp; Courses
                 </div>
               </button>
@@ -434,7 +434,7 @@ export default function SetupTab({
                     onClick={() => handleSelectEvent(ev.id)}
                     className={`p-3.5 rounded-xl border cursor-pointer transition-all flex flex-wrap items-center justify-between gap-2 ${
                       isSelected
-                        ? 'border-[#0B3D2E] bg-emerald-50/40 ring-1 ring-[#0B3D2E]'
+                        ? theme.selectedCard
                         : 'border-stone-200 bg-stone-50/50 hover:bg-stone-50'
                     }`}
                   >
@@ -611,7 +611,7 @@ export default function SetupTab({
                 <button
                   type="button"
                   onClick={handleCopySpectatorLink}
-                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100"
+                  className={`text-xs font-bold px-3 py-1.5 rounded-lg ${theme.softBtn}`}
                 >
                   Copy Family Link
                 </button>
@@ -759,14 +759,14 @@ export default function SetupTab({
                     </select>
                     <div className="sm:col-span-3 flex items-center justify-end gap-1">
                       {r.status === 'live' ? (
-                        <span className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider rounded bg-emerald-100 text-emerald-900 border border-emerald-300">
+                        <span className={`px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider rounded ${theme.livePill} border ${theme.softBorder}`}>
                           Active
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleSetActiveRound && handleSetActiveRound(r.id)}
-                          className="px-2 py-1 text-[10px] font-bold rounded bg-white border border-emerald-700 text-emerald-900 hover:bg-emerald-50 whitespace-nowrap"
+                          className={`px-2 py-1 text-[10px] font-bold rounded ${theme.outlineBtn} whitespace-nowrap`}
                           title="Make this the active round for live player scoring"
                         >
                           Set Active
@@ -828,7 +828,7 @@ export default function SetupTab({
                 <button
                   type="button"
                   onClick={() => handleApplyTeamPreset('two_big')}
-                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100"
+                  className={`text-xs font-bold px-3 py-1.5 rounded-lg ${theme.softBtn}`}
                 >
                   2 Big Teams (Ryder Cup)
                 </button>
@@ -932,7 +932,7 @@ export default function SetupTab({
                         type="checkbox"
                         checked={Boolean(entry)}
                         onChange={() => handleTogglePlayerInEvent(mp)}
-                        className="w-4 h-4 accent-[#0B3D2E]"
+                        className={`w-4 h-4 ${theme.primaryAccent}`}
                       />
                       <div>
                         <div className="font-bold text-sm text-stone-900">{mp.name}</div>
@@ -1074,7 +1074,7 @@ export default function SetupTab({
       {setupSubTab === 'courses' && (
         <div className={`space-y-4 ${!commissionerUnlocked ? 'opacity-60 pointer-events-none' : ''}`}>
           {/* AI Scorecard Scanner Card */}
-          <section className="bg-white rounded-2xl border border-emerald-900/20 p-4 shadow-xs space-y-3">
+          <section className={`bg-white rounded-2xl border ${theme.primaryBorderSubtle} p-4 shadow-xs space-y-3`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
@@ -1173,7 +1173,7 @@ export default function SetupTab({
                             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
                               active
                                 ? `${theme.headerBg} text-white border-transparent shadow-xs`
-                                : 'bg-white text-stone-700 border-stone-300 hover:border-emerald-700'
+                                : `bg-white text-stone-700 border-stone-300 ${theme.formatOptionHover}`
                             }`}
                           >
                             {formatTeeLabel(tee)}
@@ -1527,7 +1527,7 @@ export default function SetupTab({
                                   <div
                                     key={tb.id}
                                     className={`py-2 first:pt-0 last:pb-0 grid grid-cols-12 gap-2 items-center ${
-                                      isSel ? 'bg-emerald-50/50 -mx-1 px-1 rounded-lg' : ''
+                                      isSel ? `${theme.softBg50} -mx-1 px-1 rounded-lg` : ''
                                     }`}
                                   >
                                     <button
@@ -1539,7 +1539,7 @@ export default function SetupTab({
                                     >
                                       <span
                                         className={`w-2 h-2 rounded-full shrink-0 ${
-                                          isSel ? 'bg-emerald-700' : 'bg-stone-300'
+                                          isSel ? theme.activeDot : 'bg-stone-300'
                                         }`}
                                       />
                                       <span className="truncate">{tb.name}</span>
@@ -1589,7 +1589,7 @@ export default function SetupTab({
                                   [c.id]: e.target.checked
                                 }))
                               }
-                              className="w-4 h-4 accent-[#0B3D2E]"
+                              className={`w-4 h-4 ${theme.primaryAccent}`}
                             />
                             Edit hole yardages{activeTee ? ` (${activeTee.name})` : ''}
                           </label>

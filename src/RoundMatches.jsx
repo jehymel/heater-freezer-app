@@ -26,6 +26,7 @@ import {
   getScrambleTeamHandicap,
   summarizeRound,
 } from './formats';
+import { EVENT_THEMES } from './seedData';
 
 function formatToPar(val) {
   if (val === null || val === undefined) return 'E';
@@ -97,6 +98,7 @@ function convertGroupsForFormat(existingGroups, nextFormatId) {
 }
 
 export default function RoundMatches({
+  theme = EVENT_THEMES.heater,
   round,
   teams = [],
   teamA = { id: 'teamA', name: 'Team A', color: '#065f46' },
@@ -416,7 +418,7 @@ export default function RoundMatches({
         <select
           value={currentVal || ''}
           onChange={(e) => handleMatchPlayerChange(groupIdx, matchIdx, sideKey, slotIdx, e.target.value)}
-          className={`w-full rounded-lg border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700 ${
+          className={`w-full rounded-lg border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 ${theme.primaryFocusRing} ${
             isDuplicate ? 'border-amber-500 bg-amber-50' : 'border-stone-300'
           }`}
         >
@@ -438,7 +440,7 @@ export default function RoundMatches({
       <select
         value={currentVal || ''}
         onChange={(e) => handleMatchPlayerChange(groupIdx, matchIdx, sideKey, slotIdx, e.target.value)}
-        className={`w-full rounded-lg border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700 ${
+        className={`w-full rounded-lg border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 ${theme.primaryFocusRing} ${
           isDuplicate ? 'border-amber-500 bg-amber-50' : 'border-stone-300'
         }`}
       >
@@ -458,12 +460,12 @@ export default function RoundMatches({
   return (
     <div className="space-y-4">
       {/* Round Format & Team Points Banner */}
-      <div className="rounded-2xl border border-emerald-900/15 bg-white shadow-sm overflow-hidden">
-        <div className="bg-emerald-950 text-stone-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div className={`rounded-2xl border ${theme.primaryBorderSubtle} bg-white shadow-sm overflow-hidden`}>
+        <div className={`${theme.headerBgDark} text-stone-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2`}>
           <div className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+            <Trophy className={`w-4 h-4 ${theme.accentText} shrink-0`} />
             <div>
-              <div className="text-xs uppercase tracking-wider text-emerald-300 font-semibold">
+              <div className={`text-xs uppercase tracking-wider ${theme.headerSubtitleText} font-semibold`}>
                 {round?.name || 'Round Matches'}
               </div>
               <div className="text-sm sm:text-base font-bold leading-tight">
@@ -473,7 +475,7 @@ export default function RoundMatches({
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-900 text-emerald-100 border border-emerald-700/60">
+            <span className={`text-[11px] px-2 py-0.5 rounded-full border ${theme.headerChipBg}`}>
               {useNet ? (strokesOffLowMan ? 'Net · Off Low' : 'Net · Full CH') : 'Gross'}
             </span>
             {canEdit ? (
@@ -482,7 +484,7 @@ export default function RoundMatches({
                 onClick={() => setIsEditing((v) => !v)}
                 className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition ${
                   isEditing
-                    ? 'bg-amber-400 text-emerald-950 hover:bg-amber-300'
+                    ? `${theme.toggleActive} hover:opacity-90`
                     : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
               >
@@ -490,7 +492,7 @@ export default function RoundMatches({
                 {isEditing ? 'Done' : 'Format & Pairings'}
               </button>
             ) : !isSpectator ? (
-              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300/80 px-2 py-1">
+              <span className={`inline-flex items-center gap-1 text-[11px] ${theme.headerSubtitleText} opacity-80 px-2 py-1`}>
                 <Lock className="w-3 h-3" /> Locked
               </span>
             ) : null}
@@ -577,12 +579,12 @@ export default function RoundMatches({
                     onClick={() => handleFormatChange(fmt.id)}
                     className={`text-left px-3 py-2.5 rounded-xl border text-sm transition ${
                       selected
-                        ? 'bg-emerald-900 text-white border-emerald-900 shadow-sm'
-                        : 'bg-white text-stone-700 border-stone-200 hover:border-emerald-600'
+                        ? theme.formatOptionActive
+                        : `bg-white text-stone-700 border-stone-200 ${theme.formatOptionHover}`
                     }`}
                   >
                     <div className="font-semibold">{fmt.label}</div>
-                    <div className={`text-[11px] mt-0.5 ${selected ? 'text-emerald-200' : 'text-stone-500'}`}>
+                    <div className={`text-[11px] mt-0.5 ${selected ? theme.formatSubActive : 'text-stone-500'}`}>
                       {fmt.mode === 'singles_1v1'
                         ? '1v1 Singles · 2 matches / group'
                         : fmt.isScramble
@@ -601,7 +603,7 @@ export default function RoundMatches({
                 type="checkbox"
                 checked={useNet}
                 onChange={(e) => commitRoundPatch({ useNet: e.target.checked })}
-                className="rounded border-stone-300 text-emerald-800 focus:ring-emerald-700"
+                className={`rounded border-stone-300 ${theme.checkboxText} ${theme.primaryAccent}`}
               />
               <span className="font-medium">Use Net Handicaps</span>
             </label>
@@ -612,7 +614,7 @@ export default function RoundMatches({
                   type="checkbox"
                   checked={strokesOffLowMan}
                   onChange={(e) => commitRoundPatch({ strokesOffLowMan: e.target.checked })}
-                  className="rounded border-stone-300 text-emerald-800 focus:ring-emerald-700"
+                  className={`rounded border-stone-300 ${theme.checkboxText} ${theme.primaryAccent}`}
                 />
                 <span className="font-medium">Strokes Off Low Man in Match</span>
               </label>
@@ -629,7 +631,7 @@ export default function RoundMatches({
             <button
               type="button"
               onClick={() => handleAutoGenerate(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-800 text-white text-xs font-semibold hover:bg-emerald-900"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg ${theme.solidBtn} text-xs font-semibold`}
             >
               <Users className="w-3.5 h-3.5" /> Auto-Build Foursomes
             </button>
@@ -802,7 +804,7 @@ export default function RoundMatches({
                     <button
                       type="button"
                       onClick={() => handleAddSinglesMatch(gIdx)}
-                      className="text-xs font-semibold text-emerald-800 hover:text-emerald-950 inline-flex items-center gap-1"
+                      className={`text-xs font-semibold ${theme.primaryText} ${theme.primaryHoverText} inline-flex items-center gap-1`}
                     >
                       <Plus className="w-3.5 h-3.5" /> Add 1v1 Match to {group.name || `Group ${gIdx + 1}`}
                     </button>
@@ -840,7 +842,7 @@ export default function RoundMatches({
                 handleAutoGenerate(false);
                 setIsEditing(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-900 text-white text-sm font-semibold hover:bg-emerald-950"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl ${theme.solidBtn} text-sm font-semibold`}
             >
               <Plus className="w-4 h-4" /> Set Up Round Pairings
             </button>
@@ -869,7 +871,7 @@ export default function RoundMatches({
                   <button
                     type="button"
                     onClick={() => onSelectGroupForScoring(group)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200"
+                    className={`inline-flex items-center gap-1 text-xs font-semibold ${theme.softBtn} px-2.5 py-1 rounded-lg`}
                   >
                     <Flag className="w-3 h-3" /> Score Group
                   </button>

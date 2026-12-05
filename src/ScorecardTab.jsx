@@ -151,6 +151,9 @@ export default function ScorecardTab({
     if (scorecardFilter === 'matchGroup' && !selectedMatchGroup) {
       return playingAsPlayer ? 'myGroup' : 'all';
     }
+    if ((scorecardFilter === 'myGroup' || scorecardFilter === 'mine') && !playingAsPlayer) {
+      return 'all';
+    }
     if (scorecardFilter.startsWith('cc-group-')) {
       const targetId = scorecardFilter.replace('cc-group-', '');
       const exists = (activeRound?.groups || []).some(
@@ -816,7 +819,7 @@ export default function ScorecardTab({
                               {hasAny ? nineSum : '–'}
                             </td>
                             {!isFront && (
-                              <td className="py-2 px-2 font-extrabold text-[#0B3D2E] bg-emerald-50/50 tabular-nums">
+                              <td className={`py-2 px-2 font-extrabold ${theme.primaryText} ${theme.softBg50} tabular-nums`}>
                                 {row.stats.grossTotal || '–'}
                               </td>
                             )}
@@ -858,9 +861,9 @@ export default function ScorecardTab({
                 onClick={() => setActiveHoleIdx(idx)}
                 className={`relative flex flex-col items-center justify-center min-w-[44px] h-12 rounded-xl text-xs font-bold shrink-0 transition-all ${
                   isCurrent
-                    ? `${theme.headerBg} text-white shadow-md scale-105 ring-2 ring-[#C8A24A]`
+                    ? `${theme.headerBg} text-white shadow-md scale-105 ring-2 ${theme.accentRing}`
                     : complete
-                    ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                    ? `${theme.softBg} ${theme.softText} border ${theme.softBorder}`
                     : 'bg-stone-50 text-stone-600 hover:bg-stone-100'
                 }`}
               >
@@ -869,7 +872,7 @@ export default function ScorecardTab({
                   P{h.par}
                 </span>
                 {complete && !isCurrent && (
-                  <Check className="w-2.5 h-2.5 text-emerald-600 absolute top-1 right-1" />
+                  <Check className={`w-2.5 h-2.5 ${theme.primaryIconText} absolute top-1 right-1`} />
                 )}
               </button>
             );
@@ -943,7 +946,7 @@ export default function ScorecardTab({
                       m.isFinal
                         ? 'bg-stone-900 text-white'
                         : m.holesPlayed > 0
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        ? `${theme.softBg} ${theme.softText} border ${theme.softBorder}`
                         : 'bg-stone-100 text-stone-500'
                     }`}
                   >
@@ -1146,7 +1149,7 @@ export default function ScorecardTab({
                       )}
                       <span>•</span>
                       <span>
-                        Net: <strong className="text-[#0B3D2E]">{net !== null ? net : '–'}</strong>
+                        Net: <strong className={theme.primaryText}>{net !== null ? net : '–'}</strong>
                       </span>
                       {term && (
                         <span
@@ -1269,7 +1272,7 @@ export default function ScorecardTab({
                     </span>
                     <span>•</span>
                     <span>
-                      Net: <strong className="text-[#0B3D2E]">{net !== null ? net : '–'}</strong>
+                      Net: <strong className={theme.primaryText}>{net !== null ? net : '–'}</strong>
                     </span>
                     {stab !== null && (
                       <>
@@ -1370,7 +1373,7 @@ export default function ScorecardTab({
             }}
             className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-extrabold transition-all active:scale-[0.99] ${
               isCurrentHoleComplete
-                ? `${theme.headerBg} text-white shadow-md ring-2 ring-[#C8A24A]`
+                ? `${theme.headerBg} text-white shadow-md ring-2 ${theme.accentRing}`
                 : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-50'
             }`}
           >
@@ -1388,7 +1391,7 @@ export default function ScorecardTab({
             }}
             className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-extrabold transition-all ${
               isCurrentHoleComplete
-                ? `${theme.headerBg} text-white shadow-md ring-2 ring-[#C8A24A]`
+                ? `${theme.headerBg} text-white shadow-md ring-2 ${theme.accentRing}`
                 : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-50'
             }`}
           >

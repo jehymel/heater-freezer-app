@@ -97,7 +97,7 @@ export default function AppModals({
                     onClick={() => handleSelectPlayingAs(rp.playerId)}
                     className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between transition-all ${
                       selected
-                        ? 'border-[#0B3D2E] bg-emerald-50 font-bold'
+                        ? `${theme.selectedOption} font-bold`
                         : 'border-stone-200 hover:bg-stone-50'
                     }`}
                   >
@@ -107,7 +107,7 @@ export default function AppModals({
                         HCP {rp.handicap}
                       </div>
                     </div>
-                    {selected && <CheckCircle2 className="w-5 h-5 text-emerald-700" />}
+                    {selected && <CheckCircle2 className={`w-5 h-5 ${theme.primaryIconText}`} />}
                   </button>
                 );
               })}
@@ -145,7 +145,7 @@ export default function AppModals({
                   onClick={() => handleSelectEvent(ev.id)}
                   className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between ${
                     ev.id === activeEvent.id
-                      ? 'border-[#0B3D2E] bg-emerald-50/70'
+                      ? theme.selectedOption
                       : 'border-stone-200 hover:bg-stone-50'
                   }`}
                 >
@@ -158,7 +158,7 @@ export default function AppModals({
                       {ev.rounds?.length || 1} Round{(ev.rounds?.length || 1) > 1 ? 's' : ''} • Code: {ev.joinCode}
                     </div>
                   </div>
-                  {ev.id === activeEvent.id && <CheckCircle2 className="w-5 h-5 text-emerald-700" />}
+                  {ev.id === activeEvent.id && <CheckCircle2 className={`w-5 h-5 ${theme.primaryIconText}`} />}
                 </button>
               ))}
               <button
@@ -213,18 +213,18 @@ export default function AppModals({
               </div>
 
               {spectatorUrl && (
-                <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
-                    <Eye className="w-4 h-4 text-emerald-700" />
+                <div className={`p-4 rounded-2xl ${theme.softBg50} border ${theme.softBorder} space-y-2`}>
+                  <div className={`flex items-center gap-1.5 text-xs font-bold ${theme.primaryText}`}>
+                    <Eye className={`w-4 h-4 ${theme.primaryIconText}`} />
                     Family Spectator Link (Read-Only)
                   </div>
-                  <p className="text-xs text-emerald-900/80">
+                  <p className="text-xs text-stone-600">
                     Share this link with family and friends back home so they can follow live leaderboards, matches, and trip updates without editing scores.
                   </p>
                   <button
                     type="button"
                     onClick={handleCopySpectatorLink}
-                    className="w-full py-2.5 rounded-xl bg-emerald-900 hover:bg-emerald-950 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    className={`w-full py-2.5 rounded-xl ${theme.solidBtn} text-xs font-bold flex items-center justify-center gap-1.5`}
                   >
                     <Copy className="w-3.5 h-3.5" /> Copy Family Spectator Link
                   </button>
@@ -257,7 +257,7 @@ export default function AppModals({
                   href="https://docs.google.com/document/d/1hOvCcMTw1vU1zVkI3zAlBiFs-7zaF1IFTriVoUev_cA/edit?usp=drivesdk&ouid=100864596513073299018"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 font-bold text-[#0B3D2E] hover:underline"
+                  className={`inline-flex items-center gap-1.5 font-bold ${theme.primaryText} hover:underline`}
                 >
                   <BookOpen className="w-3.5 h-3.5 text-[#C8A24A]" />
                   <span>Player Guide</span>

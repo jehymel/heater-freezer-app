@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Crown, Trophy } from 'lucide-react';
 import { getFormatById, summarizeEventChampionships, summarizeRound } from './formats';
+import { EVENT_THEMES } from './seedData';
 
 function formatPts(val) {
   const num = Number(val) || 0;
@@ -17,6 +18,7 @@ function formatToPar(val) {
 }
 
 export default function ChampionshipBoard({
+  theme = EVENT_THEMES.heater,
   rounds = [],
   teams = [],
   teamA = { id: 'teamA', name: 'Team A', color: '#065f46' },
@@ -238,12 +240,12 @@ export default function ChampionshipBoard({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
       {/* TEAM CUP CHAMPIONSHIP */}
-      <div className="rounded-2xl border border-emerald-900/15 bg-white shadow-sm overflow-hidden">
-        <div className="bg-emerald-950 text-stone-50 px-4 py-3 flex items-center justify-between gap-2">
+      <div className={`rounded-2xl border ${theme.primaryBorderSubtle} bg-white shadow-sm overflow-hidden`}>
+        <div className={`${theme.headerBgDark} text-stone-50 px-4 py-3 flex items-center justify-between gap-2`}>
           <div className="flex items-center gap-2 min-w-0">
-            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+            <Trophy className={`w-4 h-4 ${theme.accentText} shrink-0`} />
             <div className="min-w-0">
-              <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold truncate">
+              <div className={`text-[11px] uppercase tracking-wider ${theme.headerSubtitleText} font-semibold truncate`}>
                 Team Cup · {teamMode === 'field_net' ? 'Field Low Net' : 'Match Points'}
               </div>
               <div className="text-sm font-bold truncate">{teamLeadText}</div>
@@ -255,7 +257,7 @@ export default function ChampionshipBoard({
               type="button"
               onClick={() => setTeamMode('match_points')}
               className={`px-2 py-1 rounded-md font-semibold transition ${
-                teamMode === 'match_points' ? 'bg-amber-400 text-emerald-950' : 'text-emerald-100'
+                teamMode === 'match_points' ? theme.toggleActive : theme.toggleInactive
               }`}
             >
               Pts
@@ -264,7 +266,7 @@ export default function ChampionshipBoard({
               type="button"
               onClick={() => setTeamMode('field_net')}
               className={`px-2 py-1 rounded-md font-semibold transition ${
-                teamMode === 'field_net' ? 'bg-amber-400 text-emerald-950' : 'text-emerald-100'
+                teamMode === 'field_net' ? theme.toggleActive : theme.toggleInactive
               }`}
             >
               Net
@@ -327,7 +329,7 @@ export default function ChampionshipBoard({
               <div
                 key={t.teamId}
                 className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${
-                  t.rankNum === 1 ? 'bg-emerald-50/60' : ''
+                  t.rankNum === 1 ? theme.softBg50 : ''
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -361,7 +363,7 @@ export default function ChampionshipBoard({
                           : t.netToPar < 0
                           ? 'bg-red-700 text-white'
                           : t.netToPar === 0
-                          ? 'bg-emerald-900 text-white'
+                          ? 'bg-stone-800 text-white'
                           : 'bg-stone-100 text-stone-800'
                       }`}
                     >
@@ -474,7 +476,7 @@ export default function ChampionshipBoard({
                             : toPar < 0
                             ? 'bg-red-700 text-white'
                             : toPar === 0
-                            ? 'bg-emerald-900 text-white'
+                            ? 'bg-stone-800 text-white'
                             : 'bg-stone-100 text-stone-800'
                         }`}
                       >
@@ -505,7 +507,7 @@ export default function ChampionshipBoard({
               <span className="text-stone-400">· {liveMatchesSummary.formatShort}</span>
             </div>
             {liveMatchesSummary.isLive && (
-              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+              <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${theme.livePill}`}>
                 Live
               </span>
             )}
