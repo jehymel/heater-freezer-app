@@ -3,7 +3,7 @@
 // Create Event, Commissioner PIN, and Player Scorecard.
 
 import React, { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle2, Clock, Copy, Eye, Lock, Share2, ShieldCheck, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Clock, Copy, Eye, Link2, Lock, Share2, ShieldCheck, X } from 'lucide-react';
 import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 import MyGolfCard from './MyGolfCard';
@@ -271,6 +271,8 @@ export default function AppModals({
   showShareModal,
   setShowShareModal,
   handleCopyGroupText,
+  eventUrl,
+  handleCopyEventLink,
   spectatorUrl,
   handleCopySpectatorLink,
   joinCodeInput,
@@ -485,22 +487,35 @@ export default function AppModals({
                 </button>
               </div>
 
-              {spectatorUrl && (
-                <div className={`p-4 rounded-2xl ${theme.softBg50} border ${theme.softBorder} space-y-2`}>
+              {(eventUrl || spectatorUrl) && (
+                <div className={`p-4 rounded-2xl ${theme.softBg50} border ${theme.softBorder} space-y-2.5`}>
                   <div className={`flex items-center gap-1.5 text-xs font-bold ${theme.primaryText}`}>
-                    <Eye className={`w-4 h-4 ${theme.primaryIconText}`} />
-                    Family Spectator Link (Read-Only)
+                    <Link2 className={`w-4 h-4 ${theme.primaryIconText}`} />
+                    Direct Event Links
                   </div>
                   <p className="text-xs text-stone-600">
-                    Share this link with family and friends back home so they can follow live leaderboards, matches, and trip updates without editing scores.
+                    Send the <strong>Event Link</strong> to golfers to open this tournament directly, or the <strong>Family Link</strong> to spectators for read-only live viewing.
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleCopySpectatorLink}
-                    className={`w-full py-2.5 rounded-xl ${theme.solidBtn} text-xs font-bold flex items-center justify-center gap-1.5`}
-                  >
-                    <Copy className="w-3.5 h-3.5" /> Copy Family Spectator Link
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {eventUrl && handleCopyEventLink && (
+                      <button
+                        type="button"
+                        onClick={handleCopyEventLink}
+                        className="w-full py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Link2 className="w-3.5 h-3.5 shrink-0" /> Copy Event Link
+                      </button>
+                    )}
+                    {spectatorUrl && handleCopySpectatorLink && (
+                      <button
+                        type="button"
+                        onClick={handleCopySpectatorLink}
+                        className={`w-full py-2.5 px-3 rounded-xl ${theme.solidBtn} text-xs font-bold flex items-center justify-center gap-1.5`}
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" /> Copy Family Link
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 

@@ -148,15 +148,17 @@ function resolveCourseForRound(course, teeId) {
 
 export default function App() {
   const urlParams = useMemo(() => {
-    if (typeof window === 'undefined') return { isSpectator: false, code: '' };
+    if (typeof window === 'undefined') return { isSpectator: false, code: '', eventId: '' };
     const params = new URLSearchParams(window.location.search);
     const spec = params.get('spectator');
     return {
       isSpectator: spec === '1' || spec === 'true',
-      code: (params.get('code') || '').trim().toUpperCase()
+      code: (params.get('code') || '').trim().toUpperCase(),
+      eventId: (params.get('event') || '').trim()
     };
   }, []);
   const isSpectator = urlParams.isSpectator;
+  const appliedUrlEventRef = useRef(false);
 
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('connecting');
@@ -634,12 +636,17 @@ export default function App() {
   useEffect(() => {
     const candidates = playableEvents.length > 0 ? playableEvents : events;
     if (!candidates.length) return;
-    if (urlParams.code) {
-      const matchedByCode = candidates.find(
-        (e) => (e.joinCode || '').toUpperCase() === urlParams.code
+    if (!appliedUrlEventRef.current && (urlParams.code || urlParams.eventId)) {
+      const matched = candidates.find(
+        (e) =>
+          (urlParams.code && (e.joinCode || '').toUpperCase() === urlParams.code) ||
+          (urlParams.eventId && e.id === urlParams.eventId)
       );
-      if (matchedByCode && activeEventId !== matchedByCode.id) {
-        setActiveEventId(matchedByCode.id);
+      if (matched) {
+        appliedUrlEventRef.current = true;
+        if (activeEventId !== matched.id) {
+          setActiveEventId(matched.id);
+        }
         return;
       }
     }
@@ -651,7 +658,7 @@ export default function App() {
       const liveEv = candidates.find((e) => e.status === 'active') || candidates[0];
       setActiveEventId(liveEv.id);
     }
-  }, [playableEvents, events, activeEventId, userPrefs.lastEventId, urlParams.code]);
+  }, [playableEvents, events, activeEventId, userPrefs.lastEventId, urlParams.code, urlParams.eventId]);
 
   useEffect(() => {
     if (!activeEventId || isSpectator || typeof window === 'undefined') return;
@@ -3084,13 +3091,38 @@ export default function App() {
     }
   };
 
+  const eventUrl = useMemo(() => {
+    if (typeof window === 'undefined' || !activeEvent) return '';
+    const base = `${window.location.origin}${window.location.pathname}`;
+    if (activeEvent.joinCode) {
+      return `${base}?code=${encodeURIComponent(activeEvent.joinCode)}`;
+    }
+    return `${base}?event=${encodeURIComponent(activeEvent.id)}`;
+  }, [activeEvent]);
+
+  const handleCopyEventLink = async () => {
+    if (!eventUrl) return;
+    try {
+      await navigator.clipboard.writeText(eventUrl);
+      showToast('Event Link copied for golfers!');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = eventUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Event Link copied for golfers!');
+    }
+  };
+
   const spectatorUrl = useMemo(() => {
     if (typeof window === 'undefined' || !activeEvent) return '';
     const base = `${window.location.origin}${window.location.pathname}`;
-    const codeParam = activeEvent.joinCode
+    const eventParam = activeEvent.joinCode
       ? `&code=${encodeURIComponent(activeEvent.joinCode)}`
-      : '';
-    return `${base}?spectator=1${codeParam}`;
+      : `&event=${encodeURIComponent(activeEvent.id)}`;
+    return `${base}?spectator=1${eventParam}`;
   }, [activeEvent]);
 
   const handleCopySpectatorLink = async () => {
@@ -3772,6 +3804,7 @@ export default function App() {
             updateActiveEventDoc={updateActiveEventDoc}
             updateActiveRoundFields={updateActiveRoundFields}
             handleSetActiveRound={handleSetActiveRound}
+            handleCopyEventLink={handleCopyEventLink}
             handleCopySpectatorLink={handleCopySpectatorLink}
             handleAddRoundToEvent={handleAddRoundToEvent}
             handleAddTeamToEvent={handleAddTeamToEvent}
@@ -3856,6 +3889,8 @@ export default function App() {
         showShareModal={showShareModal}
         setShowShareModal={setShowShareModal}
         handleCopyGroupText={handleCopyGroupText}
+        eventUrl={eventUrl}
+        handleCopyEventLink={handleCopyEventLink}
         spectatorUrl={spectatorUrl}
         handleCopySpectatorLink={handleCopySpectatorLink}
         joinCodeInput={joinCodeInput}

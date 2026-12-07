@@ -98,6 +98,7 @@ export default function SetupTab({
   updateActiveEventDoc,
   updateActiveRoundFields,
   handleSetActiveRound,
+  handleCopyEventLink,
   handleCopySpectatorLink,
   handleAddRoundToEvent,
   handleAddTeamToEvent,
@@ -776,14 +777,27 @@ export default function SetupTab({
                   Displayed at the top of the Board and Family Spectator page. Leave blank to hide.
                 </p>
               </div>
-              {handleCopySpectatorLink && (
-                <button
-                  type="button"
-                  onClick={handleCopySpectatorLink}
-                  className={`text-xs font-bold px-3 py-1.5 rounded-lg ${theme.softBtn}`}
-                >
-                  Copy Family Link
-                </button>
+              {(handleCopyEventLink || handleCopySpectatorLink) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {handleCopyEventLink && (
+                    <button
+                      type="button"
+                      onClick={handleCopyEventLink}
+                      className="text-xs font-bold px-3 py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-800 transition-colors"
+                    >
+                      Copy Event Link
+                    </button>
+                  )}
+                  {handleCopySpectatorLink && (
+                    <button
+                      type="button"
+                      onClick={handleCopySpectatorLink}
+                      className={`text-xs font-bold px-3 py-1.5 rounded-lg ${theme.softBtn}`}
+                    >
+                      Copy Family Link
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
