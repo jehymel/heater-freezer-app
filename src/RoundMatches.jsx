@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -389,7 +390,7 @@ export default function RoundMatches({
     commitRoundPatch({
       groups: [
         ...groups,
-        { id: gId, name: `Group ${nextNum}`, teeTime: '', matches: emptyMatches },
+        { id: gId, name: `Group ${nextNum}`, teeTime: '', startingHole: 1, matches: emptyMatches },
       ],
     });
   };
@@ -941,7 +942,7 @@ export default function RoundMatches({
             {groups.map((group, gIdx) => (
               <div key={group.id || gIdx} className="rounded-xl bg-white border border-stone-200 p-3 space-y-3 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
                     <input
                       type="text"
                       value={group.name || ''}
@@ -958,6 +959,22 @@ export default function RoundMatches({
                         placeholder="8:10 AM"
                         className="w-28 rounded-lg border border-stone-300 pl-7 pr-2 py-1.5 text-xs"
                       />
+                    </div>
+                    <div className="relative flex items-center">
+                      <Flag className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 pointer-events-none" />
+                      <select
+                        value={Number(group.startingHole) || 1}
+                        onChange={(e) => handleGroupField(gIdx, 'startingHole', Number(e.target.value) || 1)}
+                        aria-label={`Starting hole for ${group.name || `Group ${gIdx + 1}`}`}
+                        title="Starting Hole (for split-tee or shotgun starts)"
+                        className="rounded-lg border border-stone-300 bg-white pl-7 pr-2 py-1.5 text-xs font-semibold text-stone-700"
+                      >
+                        {Array.from({ length: 18 }, (_, i) => i + 1).map((hNum) => (
+                          <option key={hNum} value={hNum}>
+                            Start #{hNum}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                   <button
@@ -1291,6 +1308,16 @@ export default function RoundMatches({
                         <Clock className="w-3 h-3" /> {sr.teeTime}
                       </span>
                     )}
+                    {Number(rawGroup?.startingHole) > 1 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 shrink-0">
+                        <Flag className="w-3 h-3" /> Hole {Number(rawGroup.startingHole)} Start
+                      </span>
+                    )}
+                    {rawGroup?.id && round?.groupAttestations?.[rawGroup.id] && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
+                        <CheckCircle2 className="w-3 h-3" /> Attested
+                      </span>
+                    )}
                   </div>
 
                   {typeof onSelectGroupForScoring === 'function' && rawGroup && (
@@ -1450,6 +1477,16 @@ export default function RoundMatches({
                         {grp.teeTime && (
                           <span className="inline-flex items-center gap-1 text-xs text-stone-500 bg-stone-50 px-2 py-0.5 rounded-full border border-stone-200">
                             <Clock className="w-3 h-3" /> {grp.teeTime}
+                          </span>
+                        )}
+                        {Number(rawGroup?.startingHole) > 1 && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                            <Flag className="w-3 h-3" /> Hole {Number(rawGroup.startingHole)} Start
+                          </span>
+                        )}
+                        {(rawGroup?.id || grp.id) && round?.groupAttestations?.[rawGroup?.id || grp.id] && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3" /> Attested
                           </span>
                         )}
                       </div>
@@ -1665,13 +1702,23 @@ export default function RoundMatches({
               className="rounded-2xl border border-stone-200 bg-white shadow-xs overflow-hidden"
             >
               <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-bold text-sm text-stone-800">
                     {group.name || `Group ${gIdx + 1}`}
                   </span>
                   {group.teeTime && (
                     <span className="inline-flex items-center gap-1 text-xs text-stone-500 bg-white px-2 py-0.5 rounded-full border border-stone-200">
                       <Clock className="w-3 h-3" /> {group.teeTime}
+                    </span>
+                  )}
+                  {Number(group.startingHole) > 1 && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                      <Flag className="w-3 h-3" /> Hole {Number(group.startingHole)} Start
+                    </span>
+                  )}
+                  {group.id && round?.groupAttestations?.[group.id] && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                      <CheckCircle2 className="w-3 h-3" /> Attested
                     </span>
                   )}
                 </div>

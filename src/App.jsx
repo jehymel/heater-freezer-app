@@ -2549,9 +2549,12 @@ export default function App() {
             if (pid && !ids.includes(pid)) ids.push(pid);
           });
         });
+        const startH = Math.min(18, Math.max(1, Number(g.startingHole) || 1));
         return {
           id: g.id || `group-${idx + 1}`,
           name: g.name || `Group ${idx + 1}`,
+          teeTime: g.teeTime || '',
+          startingHole: startH,
           ids
         };
       });
@@ -2561,6 +2564,8 @@ export default function App() {
     return nums.map((num) => ({
       id: `legacy-${num}`,
       name: `Group ${num}`,
+      teeTime: '',
+      startingHole: 1,
       ids: activeEvent.roster.filter((p) => (p.group || 1) === num).map((p) => p.playerId)
     }));
   }, [activeEvent, activeRound]);
@@ -2572,11 +2577,47 @@ export default function App() {
         if (pid && !ids.includes(pid)) ids.push(pid);
       });
     });
+    const startH = Math.min(18, Math.max(1, Number(group.startingHole) || 1));
     if (ids.length > 0) {
-      setSelectedMatchGroup({ groupId: group.id, name: group.name || 'Match Group', ids });
+      setSelectedMatchGroup({
+        groupId: group.id,
+        name: group.name || 'Match Group',
+        teeTime: group.teeTime || '',
+        startingHole: startH,
+        ids
+      });
       setScorecardFilter('matchGroup');
     }
     setActiveTab('scorecard');
+  };
+
+  const handleAttestGroupCard = async (attestKey, payload) => {
+    if (!activeEvent || !activeRound || !attestKey) return;
+    const actorName = playingAsPlayer?.name || (commissionerUnlocked ? 'Commissioner' : 'Golfer');
+    const record = {
+      attestedBy: payload?.attestedBy || actorName,
+      attestedAt: Date.now(),
+      groupName: payload?.groupName || '',
+      playerIds: Array.isArray(payload?.playerIds) ? payload.playerIds : []
+    };
+    await updateActiveRoundFields(activeRound.id, (r) => ({
+      ...r,
+      groupAttestations: {
+        ...(r.groupAttestations || {}),
+        [attestKey]: record
+      }
+    }));
+    showToast(`Card attested by ${record.attestedBy}`);
+  };
+
+  const handleClearGroupAttestation = async (attestKey) => {
+    if (!activeEvent || !activeRound || !attestKey) return;
+    await updateActiveRoundFields(activeRound.id, (r) => {
+      const next = { ...(r.groupAttestations || {}) };
+      delete next[attestKey];
+      return { ...r, groupAttestations: next };
+    });
+    showToast('Attestation cleared — card reopened');
   };
 
   const activeRoundFormat = getFormatById(activeRound?.format);
@@ -3830,6 +3871,8 @@ export default function App() {
             recentRemoteBanner={recentRemoteBanner}
             onDismissRemoteBanner={() => setRecentRemoteBanner(null)}
             onPostTrashTalk={handlePostTrashTalk}
+            onAttestGroupCard={handleAttestGroupCard}
+            onClearGroupAttestation={handleClearGroupAttestation}
             keepAwake={keepAwake}
             onToggleKeepAwake={toggleKeepAwake}
             helpers={SCORECARD_HELPERS}

@@ -13,8 +13,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Clock,
   CloudOff,
   Eye,
+  Flag,
   LayoutGrid,
   Lock,
   Minus,
@@ -22,6 +24,7 @@ import {
   Radio,
   RotateCcw,
   Shield,
+  ShieldCheck,
   Users,
   Wifi,
   X
@@ -36,6 +39,7 @@ import {
 } from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
 import QuickScorecardChirpModal from './QuickScorecardChirpModal';
+import RoundReviewModal from './RoundReviewModal';
 
 function shortPlayerName(name) {
   const parts = (name || '').trim().split(/\s+/).filter(Boolean);
@@ -85,6 +89,8 @@ export default function ScorecardTab({
   recentRemoteBanner = null,
   onDismissRemoteBanner,
   onPostTrashTalk,
+  onAttestGroupCard,
+  onClearGroupAttestation,
   keepAwake = false,
   onToggleKeepAwake,
   helpers
@@ -102,6 +108,7 @@ export default function ScorecardTab({
 
   const [viewMode, setViewMode] = useState('hole'); // 'hole' | 'fullCard'
   const [showQuickChirp, setShowQuickChirp] = useState(false);
+  const [showRoundReview, setShowRoundReview] = useState(false);
   const [missedHoleAlert, setMissedHoleAlert] = useState(null);
   const [undoAction, setUndoAction] = useState(null);
   const [justSyncedOnline, setJustSyncedOnline] = useState(false);
@@ -193,9 +200,136 @@ export default function ScorecardTab({
     return scorecardFilter;
   }, [scorecardFilter, selectedMatchGroup, activeRound?.groups, availableGroups, playingAsPlayer]);
 
-  // #2 Smart Landing: Auto-jump to the group's next unscored hole when opening Scorecard or switching round/filter
+  const activeGroupMeta = useMemo(() => {
+    const roundGroups = Array.isArray(activeRound?.groups) ? activeRound.groups : [];
+    const normalizeGroup = (g, fallbackIdx = 0) => {
+      if (!g) return null;
+      return {
+        id: g.id || g.groupId || `group-${fallbackIdx + 1}`,
+        name: g.name || `Group ${fallbackIdx + 1}`,
+        teeTime: g.teeTime || '',
+        startingHole: Math.min(18, Math.max(1, Number(g.startingHole) || 1))
+      };
+    };
+
+    if (effectiveScorecardFilter === 'matchGroup' && selectedMatchGroup) {
+      const idx = roundGroups.findIndex(
+        (g, i) => (g.id || `group-${i + 1}`) === selectedMatchGroup.groupId
+      );
+      if (idx >= 0) return normalizeGroup(roundGroups[idx], idx);
+      return normalizeGroup(selectedMatchGroup, 0);
+    }
+
+    if (effectiveScorecardFilter === 'myGroup' || effectiveScorecardFilter === 'mine') {
+      if (playingAsPlayer) {
+        const idx = roundGroups.findIndex((g) =>
+          (g.matches || []).some(
+            (m) =>
+              (m.sideA || []).includes(playingAsPlayer.playerId) ||
+              (m.sideB || []).includes(playingAsPlayer.playerId)
+          )
+        );
+        if (idx >= 0) return normalizeGroup(roundGroups[idx], idx);
+        const avail = availableGroups.find((g) => g.ids?.includes(playingAsPlayer.playerId));
+        if (avail) return normalizeGroup(avail, 0);
+      }
+      return null;
+    }
+
+    if (effectiveScorecardFilter.startsWith('cc-group-')) {
+      const targetId = effectiveScorecardFilter.replace('cc-group-', '');
+      const idx = roundGroups.findIndex((g, i) => (g.id || `group-${i + 1}`) === targetId);
+      if (idx >= 0) return normalizeGroup(roundGroups[idx], idx);
+    }
+
+    if (effectiveScorecardFilter.startsWith('group-')) {
+      const targetId = effectiveScorecardFilter.replace('group-', '');
+      const idx = roundGroups.findIndex((g, i) => (g.id || `group-${i + 1}`) === targetId);
+      if (idx >= 0) return normalizeGroup(roundGroups[idx], idx);
+      const avail = availableGroups.find((g) => String(g.id) === targetId);
+      if (avail) return normalizeGroup(avail, 0);
+    }
+
+    return null;
+  }, [
+    activeRound?.groups,
+    effectiveScorecardFilter,
+    selectedMatchGroup,
+    playingAsPlayer,
+    availableGroups
+  ]);
+
+  const startingHole = activeGroupMeta?.startingHole || 1;
+  const startingHoleIdx = useMemo(() => {
+    const idx = holesList.findIndex((h) => h.number === startingHole);
+    return idx >= 0 ? idx : 0;
+  }, [holesList, startingHole]);
+
+  const orderedHoleIndices = useMemo(() => {
+    const count = holesList.length;
+    if (count === 0) return [];
+    return Array.from({ length: count }, (_, step) => (startingHoleIdx + step) % count);
+  }, [holesList.length, startingHoleIdx]);
+
+  const currentPlayStep = useMemo(() => {
+    const step = orderedHoleIndices.indexOf(safeHoleIdx);
+    return step >= 0 ? step : 0;
+  }, [orderedHoleIndices, safeHoleIdx]);
+
+  const prevHoleIdx = currentPlayStep > 0 ? orderedHoleIndices[currentPlayStep - 1] : null;
+  const nextHoleIdx =
+    currentPlayStep < orderedHoleIndices.length - 1
+      ? orderedHoleIndices[currentPlayStep + 1]
+      : null;
+  const prevHoleObj = prevHoleIdx !== null ? holesList[prevHoleIdx] : null;
+  const nextHoleObj = nextHoleIdx !== null ? holesList[nextHoleIdx] : null;
+  const isFirstPlayHole = prevHoleIdx === null;
+  const isFinalPlayHole = nextHoleIdx === null;
+
+  const attestKey = useMemo(() => {
+    if (activeGroupMeta?.id) return activeGroupMeta.id;
+    if (effectiveScorecardFilter === 'mine' && playingAsPlayer?.playerId) {
+      return `player_${playingAsPlayer.playerId}`;
+    }
+    return 'all';
+  }, [activeGroupMeta?.id, effectiveScorecardFilter, playingAsPlayer?.playerId]);
+
+  const existingAttestation = activeRound?.groupAttestations?.[attestKey] || null;
+
+  const isAll18Complete = useMemo(() => {
+    const visibleCount = isCaptainsChoiceRound
+      ? filteredPairCards.length
+      : filteredScorecardPlayers.length;
+    if (visibleCount === 0 || holesList.length === 0) return false;
+    return holesList.every((h) =>
+      isCaptainsChoiceRound
+        ? filteredPairCards.every((pair) => getPairHoleGross(pair.playerIds, h.number) !== null)
+        : filteredScorecardPlayers.every(
+            (p) =>
+              getHoleScoreFromMap(
+                effectiveScoresMap,
+                activeEvent.id,
+                activeRound.id,
+                p.playerId,
+                h.number
+              ) !== null
+          )
+    );
+  }, [
+    isCaptainsChoiceRound,
+    filteredPairCards,
+    filteredScorecardPlayers,
+    holesList,
+    effectiveScoresMap,
+    activeEvent.id,
+    activeRound.id,
+    getPairHoleGross,
+    getHoleScoreFromMap
+  ]);
+
+  // #2 Smart Landing: Auto-jump to the group's next unscored hole in play order (respecting Starting Hole)
   useEffect(() => {
-    const autoKey = `${activeEvent?.id || ''}__${activeRound?.id || ''}__${effectiveScorecardFilter}`;
+    const autoKey = `${activeEvent?.id || ''}__${activeRound?.id || ''}__${effectiveScorecardFilter}__start${startingHole}`;
     if (!activeEvent?.id || !activeRound?.id) return;
     const visibleCount = isCaptainsChoiceRound
       ? filteredPairCards.length
@@ -206,7 +340,8 @@ export default function ScorecardTab({
     let firstUnscoredIdx = -1;
     let hasAnyScoredHole = false;
 
-    for (let i = 0; i < holesList.length; i++) {
+    for (let step = 0; step < orderedHoleIndices.length; step++) {
+      const i = orderedHoleIndices[step];
       const holeNum = holesList[i]?.number ?? i + 1;
       const holeScores = isCaptainsChoiceRound
         ? filteredPairCards.map((pair) => getPairHoleGross(pair.playerIds, holeNum))
@@ -228,13 +363,18 @@ export default function ScorecardTab({
     }
 
     lastAutoLandKeyRef.current = autoKey;
-    if (hasAnyScoredHole && firstUnscoredIdx > 0) {
+    if (hasAnyScoredHole && firstUnscoredIdx >= 0) {
       setActiveHoleIdx(firstUnscoredIdx);
+    } else if (!hasAnyScoredHole && startingHoleIdx > 0) {
+      setActiveHoleIdx(startingHoleIdx);
     }
   }, [
     activeEvent?.id,
     activeRound?.id,
     effectiveScorecardFilter,
+    startingHole,
+    startingHoleIdx,
+    orderedHoleIndices,
     isCaptainsChoiceRound,
     filteredPairCards,
     filteredScorecardPlayers,
@@ -297,8 +437,17 @@ export default function ScorecardTab({
     }, 7500);
   };
 
+  const goToPrevHole = (scrollTop = false) => {
+    if (prevHoleIdx === null) return;
+    setMissedHoleAlert(null);
+    setActiveHoleIdx(prevHoleIdx);
+    if (scrollTop && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const advanceToNextHole = (scrollTop = false) => {
-    if (safeHoleIdx >= holesList.length - 1) return;
+    if (nextHoleIdx === null) return;
     if (
       canEditScores &&
       !requiresPlayerProfile &&
@@ -313,7 +462,7 @@ export default function ScorecardTab({
     } else {
       setMissedHoleAlert(null);
     }
-    setActiveHoleIdx((i) => Math.min(Math.max(0, holesList.length - 1), i + 1));
+    setActiveHoleIdx(nextHoleIdx);
     if (scrollTop && typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -333,8 +482,7 @@ export default function ScorecardTab({
     if (dx < 0) {
       advanceToNextHole(false);
     } else {
-      setMissedHoleAlert(null);
-      setActiveHoleIdx((i) => Math.max(0, i - 1));
+      goToPrevHole(false);
     }
   };
 
@@ -470,7 +618,7 @@ export default function ScorecardTab({
     handleClearPairHoleScore(pair, holeIdx);
   };
 
-  // #4 Missing scores across played holes for the 18-Hole Grid view
+  // #4 Missing scores across played holes (respecting Starting Hole play order)
   const gridSkippedScores = useMemo(() => {
     const entries = isCaptainsChoiceRound
       ? filteredPairCards.map((pair) => ({
@@ -492,20 +640,23 @@ export default function ScorecardTab({
           )
         }));
 
-    let farthestPlayedIdx = -1;
+    let farthestPlayedStep = -1;
     entries.forEach((entry) => {
-      entry.scores.forEach((v, idx) => {
-        if (v !== null && idx > farthestPlayedIdx) farthestPlayedIdx = idx;
+      orderedHoleIndices.forEach((holeIdx, step) => {
+        if (entry.scores[holeIdx] !== null && step > farthestPlayedStep) {
+          farthestPlayedStep = step;
+        }
       });
     });
-    if (farthestPlayedIdx < 0) return [];
+    if (farthestPlayedStep < 0) return [];
 
     const missing = [];
-    for (let i = 0; i <= farthestPlayedIdx; i++) {
-      const holeNum = holesList[i]?.number ?? i + 1;
-      const names = entries.filter((e) => e.scores[i] === null).map((e) => e.name);
+    for (let step = 0; step <= farthestPlayedStep; step++) {
+      const holeIdx = orderedHoleIndices[step];
+      const holeNum = holesList[holeIdx]?.number ?? holeIdx + 1;
+      const names = entries.filter((e) => e.scores[holeIdx] === null).map((e) => e.name);
       if (names.length > 0) {
-        missing.push({ holeIdx: i, holeNumber: holeNum, names });
+        missing.push({ holeIdx, holeNumber: holeNum, names });
       }
     }
     return missing;
@@ -514,6 +665,7 @@ export default function ScorecardTab({
     filteredPairCards,
     filteredScorecardPlayers,
     holesList,
+    orderedHoleIndices,
     effectiveScoresMap,
     activeEvent.id,
     activeRound.id,
@@ -1291,9 +1443,22 @@ export default function ScorecardTab({
             </div>
           )}
 
-          <div className="text-[11px] text-stone-500 px-1 flex items-center justify-between gap-2">
+          <div className="text-[11px] text-stone-500 px-1 flex flex-wrap items-center justify-between gap-2">
             <span>Tap any hole to edit · <span className="sm:hidden">Swipe → for more holes</span><span className="hidden sm:inline">Full 18-hole overview</span></span>
-            <span className="font-semibold text-stone-700 shrink-0">{activeRound.name}</span>
+            <button
+              type="button"
+              onClick={() => setShowRoundReview(true)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                existingAttestation
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                  : isAll18Complete
+                  ? 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-xs'
+                  : 'bg-stone-100 text-stone-700 border border-stone-200 hover:bg-stone-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {existingAttestation ? 'Attested · View Summary' : 'Review & Attest'}
+            </button>
           </div>
           {[0, 9].map((startIdx) => {
             const nineHoles = holesList.slice(startIdx, startIdx + 9);
@@ -1502,11 +1667,44 @@ export default function ScorecardTab({
         </div>
       ) : (
         <>
-      {/* 18-Hole Quick-Jump Strip */}
+      {/* Tee Time & Starting Hole Strip (shown when group has a tee time or shotgun/split-tee start) */}
+      {(activeGroupMeta?.teeTime || startingHole > 1 || existingAttestation) && (
+        <div className="bg-white rounded-2xl px-3.5 py-2 border border-stone-200 shadow-xs flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {activeGroupMeta?.name && (
+              <span className="font-extrabold text-stone-900">{activeGroupMeta.name}</span>
+            )}
+            {activeGroupMeta?.teeTime && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px] font-semibold">
+                <Clock className="w-3 h-3 text-stone-500" /> {activeGroupMeta.teeTime}
+              </span>
+            )}
+            {startingHole > 1 && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+                <Flag className="w-3 h-3 text-amber-700" /> Hole {startingHole} Start (wraps 18 → 1)
+              </span>
+            )}
+          </div>
+          {existingAttestation && (
+            <button
+              type="button"
+              onClick={() => setShowRoundReview(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold hover:bg-emerald-100 transition-colors shrink-0"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" /> Attested
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 18-Hole Quick-Jump Strip (Ordered in actual play sequence from Starting Hole) */}
       <div className="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-xs">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-          {(activeCourse.holes || DEFAULT_PAR72_HOLES).map((h, idx) => {
+          {orderedHoleIndices.map((idx, step) => {
+            const h = holesList[idx];
+            if (!h) return null;
             const isCurrent = idx === safeHoleIdx;
+            const isStartHole = startingHole > 1 && step === 0;
             const complete = isCaptainsChoiceRound
               ? filteredPairCards.length > 0 &&
                 filteredPairCards.every((pair) => getPairHoleGross(pair.playerIds, h.number) !== null)
@@ -1542,7 +1740,7 @@ export default function ScorecardTab({
               >
                 <span>{h.number}</span>
                 <span className={`text-[9px] ${isCurrent ? theme.accentText : 'text-stone-400'}`}>
-                  P{h.par}
+                  {isStartHole ? 'START' : `P${h.par}`}
                 </span>
                 {complete && !isCurrent && (
                   <Check className={`w-2.5 h-2.5 ${theme.primaryIconText} absolute top-1 right-1`} />
@@ -1553,15 +1751,15 @@ export default function ScorecardTab({
         </div>
       </div>
 
-      {/* Active Hole Hero Banner (Swipe Left/Right to change holes) */}
+      {/* Active Hole Hero Banner (Swipe Left/Right to change holes in play order) */}
       <div
         onTouchStart={handleBannerTouchStart}
         onTouchEnd={handleBannerTouchEnd}
         className={`${theme.headerBg} text-white rounded-2xl p-4 shadow-md border ${theme.headerBorder} flex items-center justify-between select-none touch-pan-y`}
       >
         <button
-          onClick={() => setActiveHoleIdx((i) => Math.max(0, i - 1))}
-          disabled={safeHoleIdx === 0}
+          onClick={() => goToPrevHole(false)}
+          disabled={isFirstPlayHole}
           className="p-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 active:scale-95 transition-all"
           aria-label="Previous Hole"
         >
@@ -1571,6 +1769,7 @@ export default function ScorecardTab({
         <div className="text-center">
           <div className={`text-[11px] uppercase tracking-widest font-bold ${theme.accentText}`}>
             {activeRound.name} • {safeHoleIdx < 9 ? 'Front 9' : 'Back 9'}
+            {startingHole > 1 ? ` • #${currentPlayStep + 1} of 18` : ''}
           </div>
           <div className="text-3xl font-extrabold font-serif mt-0.5">
             Hole {currentHole.number}
@@ -1586,13 +1785,35 @@ export default function ScorecardTab({
 
         <button
           onClick={() => advanceToNextHole(false)}
-          disabled={safeHoleIdx === holesList.length - 1}
+          disabled={isFinalPlayHole}
           className="p-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 active:scale-95 transition-all"
           aria-label="Next Hole"
         >
           <ChevronRight className="w-6 h-6" />
         </button>
       </div>
+
+      {/* End-of-Round Ready Banner (appears once all 18 holes are entered and not yet attested) */}
+      {isAll18Complete && !existingAttestation && (
+        <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-3.5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+            <div className="text-xs text-emerald-950">
+              <div className="font-extrabold">All 18 Holes Entered!</div>
+              <div className="text-[11px] text-emerald-800">
+                Review Front/Back totals and attest the card before heading to the clubhouse.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRoundReview(true)}
+            className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shrink-0 shadow-xs transition-colors"
+          >
+            Review &amp; Attest
+          </button>
+        </div>
+      )}
 
       {/* #2 Non-Blocking Missed-Score Guard Reminder */}
       {missedHoleAlert && (
@@ -2220,23 +2441,19 @@ export default function ScorecardTab({
         </div>
       )}
 
-      {/* Sticky Thumb-Zone Hole Navigation Bar on Mobile (Highlights once hole is complete) */}
+      {/* Sticky Thumb-Zone Hole Navigation Bar on Mobile (Wraps 18 -> 1 for shotgun/split-tee starts) */}
       <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:static z-20 flex items-center justify-between gap-2 p-2 rounded-2xl bg-white/95 backdrop-blur-md border border-stone-200/90 shadow-lg sm:bg-transparent sm:backdrop-blur-none sm:p-0 sm:pt-1 sm:border-0 sm:shadow-none">
         <button
           type="button"
-          onClick={() => {
-            setMissedHoleAlert(null);
-            setActiveHoleIdx((i) => Math.max(0, i - 1));
-            if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          disabled={safeHoleIdx === 0}
+          onClick={() => goToPrevHole(true)}
+          disabled={isFirstPlayHole}
           className="flex items-center justify-center gap-1.5 px-4 py-3 min-h-[44px] rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 active:scale-[0.98] disabled:opacity-35 disabled:cursor-not-allowed transition-all"
         >
           <ChevronLeft className="w-4 h-4" />
-          Prev
+          {prevHoleObj && prevHoleObj.number === 18 && currentHole.number === 1 ? 'Prev (#18)' : 'Prev'}
         </button>
 
-        {safeHoleIdx < holesList.length - 1 ? (
+        {!isFinalPlayHole && nextHoleObj ? (
           <button
             type="button"
             onClick={() => advanceToNextHole(true)}
@@ -2247,25 +2464,27 @@ export default function ScorecardTab({
             }`}
           >
             <span>
-              {isCurrentHoleComplete ? 'Hole Complete · ' : ''}Next Hole ({currentHole.number + 1})
+              {isCurrentHoleComplete ? 'Hole Complete · ' : ''}
+              {currentHole.number === 18 && nextHoleObj.number === 1
+                ? 'Turn → Hole 1'
+                : `Next Hole (${nextHoleObj.number})`}
             </span>
             <ChevronRight className="w-4 h-4" />
           </button>
         ) : (
           <button
             type="button"
-            onClick={() => {
-              setViewMode('fullCard');
-              if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onClick={() => setShowRoundReview(true)}
             className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 min-h-[44px] rounded-xl text-sm font-extrabold transition-all active:scale-[0.98] ${
-              isCurrentHoleComplete
+              existingAttestation
+                ? 'bg-emerald-700 text-white shadow-md'
+                : isCurrentHoleComplete
                 ? `${theme.headerBg} text-white shadow-md ring-2 ${theme.accentRing}`
                 : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-50'
             }`}
           >
-            <LayoutGrid className="w-4 h-4" />
-            Review Full 18-Hole Card
+            <ShieldCheck className="w-4 h-4" />
+            {existingAttestation ? 'View Attested Card' : 'Review & Attest 18-Hole Card'}
           </button>
         )}
       </div>
@@ -2284,6 +2503,38 @@ export default function ScorecardTab({
         activeRoundId={activeRound?.id}
         activeRoundName={activeRound?.name}
         isOnline={isOnline}
+      />
+
+      {/* End-of-Round Review & Attest Summary Modal */}
+      <RoundReviewModal
+        isOpen={showRoundReview}
+        onClose={() => setShowRoundReview(false)}
+        theme={theme}
+        activeEvent={activeEvent}
+        activeRound={activeRound}
+        activeCourse={activeCourse}
+        activeGroupMeta={activeGroupMeta}
+        isCaptainsChoiceRound={isCaptainsChoiceRound}
+        filteredPairCards={filteredPairCards}
+        filteredScorecardPlayers={filteredScorecardPlayers}
+        effectiveScoresMap={effectiveScoresMap}
+        getPairHoleGross={getPairHoleGross}
+        getPairRoundStats={getPairRoundStats}
+        useCourseHandicap={useCourseHandicap}
+        canEditScores={canEditScores}
+        commissionerUnlocked={commissionerUnlocked}
+        playingAsPlayer={playingAsPlayer}
+        attestKey={attestKey}
+        existingAttestation={existingAttestation}
+        onAttestGroupCard={onAttestGroupCard}
+        onClearGroupAttestation={onClearGroupAttestation}
+        onJumpToHole={(holeIdx) => {
+          setShowRoundReview(false);
+          setActiveHoleIdx(holeIdx);
+          setViewMode('hole');
+          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        helpers={helpers}
       />
     </div>
   );
