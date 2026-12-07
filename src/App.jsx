@@ -1942,6 +1942,47 @@ export default function App() {
     showToast(`Set up ${teamCount} teams and assigned ${roster.length} golfers`);
   };
 
+  const handleShuffleTeams = async () => {
+    if (!activeEvent) return;
+    const teams = activeEvent.teams || [];
+    const roster = activeEvent.roster || [];
+    if (teams.length < 2) {
+      showToast('Add at least 2 teams before shuffling');
+      return;
+    }
+    if (roster.length < 2) {
+      showToast('Add at least 2 attending golfers before shuffling');
+      return;
+    }
+
+    const buildShuffledRoster = () => {
+      const indices = roster.map((_, idx) => idx);
+      for (let i = indices.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [indices[i], indices[j]] = [indices[j], indices[i]];
+      }
+      const teamOffset = Math.floor(Math.random() * teams.length);
+      const assignedTeamByIdx = new Array(roster.length);
+      indices.forEach((rosterIdx, orderIdx) => {
+        assignedTeamByIdx[rosterIdx] = teams[(orderIdx + teamOffset) % teams.length].id;
+      });
+      return roster.map((rp, idx) => ({ ...rp, teamId: assignedTeamByIdx[idx] }));
+    };
+
+    let nextRoster = buildShuffledRoster();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const changed = nextRoster.some((rp, idx) => rp.teamId !== roster[idx]?.teamId);
+      if (changed) break;
+      nextRoster = buildShuffledRoster();
+    }
+
+    await updateActiveEventDoc({
+      teamMode: 'teams',
+      roster: nextRoster
+    });
+    showToast(`Shuffled ${roster.length} golfers across ${teams.length} teams`);
+  };
+
   const handleAddRoundToEvent = async () => {
     if (!activeEvent || (activeEvent.rounds?.length || 0) >= 6) return;
     const n = activeEvent.rounds.length + 1;
@@ -3735,6 +3776,7 @@ export default function App() {
             handleAddRoundToEvent={handleAddRoundToEvent}
             handleAddTeamToEvent={handleAddTeamToEvent}
             handleApplyTeamPreset={handleApplyTeamPreset}
+            handleShuffleTeams={handleShuffleTeams}
             handleTogglePlayerInEvent={handleTogglePlayerInEvent}
             handleUpdateRosterPlayer={handleUpdateRosterPlayer}
             handleToggleHandicapCheckIn={handleToggleHandicapCheckIn}

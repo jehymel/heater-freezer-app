@@ -23,6 +23,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Shuffle,
   Snowflake,
   Sparkles,
   Trash2,
@@ -101,6 +102,7 @@ export default function SetupTab({
   handleAddRoundToEvent,
   handleAddTeamToEvent,
   handleApplyTeamPreset,
+  handleShuffleTeams,
   handleTogglePlayerInEvent,
   handleUpdateRosterPlayer,
   handleToggleHandicapCheckIn,
@@ -1001,17 +1003,35 @@ export default function SetupTab({
                     Teams ({activeEvent.teams?.length || 0} / 12)
                   </h2>
                   <p className="text-[11px] text-stone-500">
-                    Supports up to 12 teams (24 golfers). Use a quick preset to auto-split attending golfers.
+                    Supports up to 12 teams (24 golfers). Use a quick preset or shuffle attending golfers randomly.
                   </p>
                 </div>
-                {(activeEvent.teams?.length || 0) < 12 && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={handleAddTeamToEvent}
-                    className="text-xs font-bold px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 flex items-center gap-1"
+                    type="button"
+                    onClick={handleShuffleTeams}
+                    disabled={(activeEvent.teams?.length || 0) < 2 || (activeEvent.roster?.length || 0) < 2}
+                    title={
+                      (activeEvent.teams?.length || 0) < 2
+                        ? 'Add at least 2 teams to shuffle'
+                        : (activeEvent.roster?.length || 0) < 2
+                        ? 'Add at least 2 attending golfers to shuffle'
+                        : 'Randomly split attending golfers evenly across teams'
+                    }
+                    className={`text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${theme.softBtn}`}
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add Team
+                    <Shuffle className="w-3.5 h-3.5" /> Shuffle Teams
                   </button>
-                )}
+                  {(activeEvent.teams?.length || 0) < 12 && (
+                    <button
+                      type="button"
+                      onClick={handleAddTeamToEvent}
+                      className="text-xs font-bold px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Team
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -1039,61 +1059,85 @@ export default function SetupTab({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(activeEvent.teams || []).map((t) => (
-                  <div key={t.id} className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={t.name}
-                        onChange={(e) =>
-                          updateActiveEventDoc({
-                            teams: activeEvent.teams.map((tm) =>
-                              tm.id === t.id ? { ...tm, name: e.target.value } : tm
-                            )
-                          })
-                        }
-                        className="flex-1 px-2.5 py-1.5 text-sm font-bold bg-white border border-stone-300 rounded-lg"
-                      />
-                      {activeEvent.teams.length > 2 && (
-                        <button
-                          onClick={() => {
-                            const nextTeams = activeEvent.teams.filter((tm) => tm.id !== t.id);
-                            const fallbackTeamId = nextTeams[0]?.id || '';
-                            const nextRoster = (activeEvent.roster || []).map((rp) =>
-                              rp.teamId === t.id ? { ...rp, teamId: fallbackTeamId } : rp
-                            );
-                            updateActiveEventDoc({
-                              teams: nextTeams,
-                              roster: nextRoster
-                            });
-                          }}
-                          className="p-1.5 text-stone-400 hover:text-red-700"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {TEAM_COLOR_PALETTE.map((c) => (
-                        <button
-                          key={c.hex}
-                          onClick={() =>
+                {(activeEvent.teams || []).map((t) => {
+                  const members = (activeEvent.roster || []).filter((rp) => rp.teamId === t.id);
+                  const avgHcp =
+                    members.length > 0
+                      ? (
+                          members.reduce((sum, rp) => sum + (Number(rp.handicap) || 0), 0) /
+                          members.length
+                        ).toFixed(1)
+                      : null;
+
+                  return (
+                    <div key={t.id} className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={t.name}
+                          onChange={(e) =>
                             updateActiveEventDoc({
                               teams: activeEvent.teams.map((tm) =>
-                                tm.id === t.id ? { ...tm, color: c.hex } : tm
+                                tm.id === t.id ? { ...tm, name: e.target.value } : tm
                               )
                             })
                           }
-                          className={`w-5 h-5 rounded-full ${
-                            t.color === c.hex ? 'ring-2 ring-offset-1 ring-stone-900 scale-110' : 'opacity-70'
-                          }`}
-                          style={{ backgroundColor: c.hex }}
-                          title={c.name}
+                          className="flex-1 px-2.5 py-1.5 text-sm font-bold bg-white border border-stone-300 rounded-lg"
                         />
-                      ))}
+                        {activeEvent.teams.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextTeams = activeEvent.teams.filter((tm) => tm.id !== t.id);
+                              const fallbackTeamId = nextTeams[0]?.id || '';
+                              const nextRoster = (activeEvent.roster || []).map((rp) =>
+                                rp.teamId === t.id ? { ...rp, teamId: fallbackTeamId } : rp
+                              );
+                              updateActiveEventDoc({
+                                teams: nextTeams,
+                                roster: nextRoster
+                              });
+                            }}
+                            className="p-1.5 text-stone-400 hover:text-red-700"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          {TEAM_COLOR_PALETTE.map((c) => (
+                            <button
+                              key={c.hex}
+                              type="button"
+                              onClick={() =>
+                                updateActiveEventDoc({
+                                  teams: activeEvent.teams.map((tm) =>
+                                    tm.id === t.id ? { ...tm, color: c.hex } : tm
+                                  )
+                                })
+                              }
+                              className={`w-5 h-5 rounded-full ${
+                                t.color === c.hex ? 'ring-2 ring-offset-1 ring-stone-900 scale-110' : 'opacity-70'
+                              }`}
+                              style={{ backgroundColor: c.hex }}
+                              title={c.name}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-[11px] font-semibold text-stone-500">
+                          {members.length} {members.length === 1 ? 'golfer' : 'golfers'}
+                          {avgHcp !== null ? ` · Avg ${avgHcp}` : ''}
+                        </span>
+                      </div>
+                      {members.length > 0 && (
+                        <div className="text-[11px] text-stone-600 leading-snug pt-1 border-t border-stone-200/70">
+                          {members.map((m) => m.name).join(', ')}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
