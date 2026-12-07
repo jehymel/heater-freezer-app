@@ -98,7 +98,13 @@ let cachedPushConfig = null;
 async function fetchPushConfig(force = false) {
   if (cachedPushConfig && !force) return cachedPushConfig;
   const res = await fetch('/api/push/config', { credentials: 'same-origin' });
-  if (!res.ok) throw new Error('Could not load notification config');
+  if (!res.ok) {
+    throw new Error(`Could not load notification config (HTTP ${res.status})`);
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('Notification server returned an unexpected response');
+  }
   const data = await res.json();
   cachedPushConfig = data;
   return data;

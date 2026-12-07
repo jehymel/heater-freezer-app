@@ -5,7 +5,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import parseScorecardHandler from './api/parse-scorecard.js';
-import pushRouter from './api/push.js';
+import pushRouter from './api/_pushCore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

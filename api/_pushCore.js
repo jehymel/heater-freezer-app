@@ -1,7 +1,6 @@
-// api/push.js
-// Server-side Web Push API routes with Firebase ID token verification,
-// strict push endpoint allowlisting (SSRF protection), rate limiting,
-// and Firestore REST persistence backed by an in-memory cache.
+// api/_pushCore.js
+// Shared Web Push backend logic compatible with both Express (server.js)
+// and Vercel Serverless Functions (/api/push/*.js).
 
 import crypto from 'node:crypto';
 import net from 'node:net';
@@ -260,31 +259,45 @@ async function verifyFirebaseIdToken(idToken) {
   return { uid: payload.sub, idToken };
 }
 
-async function requireFirebaseAuth(req, res, next) {
+async function authenticateRequest(req, res) {
   const customHeader = req.headers['x-firebase-auth'];
   const authHeader = req.headers.authorization || '';
   let token = '';
 
   if (typeof customHeader === 'string' && customHeader.trim()) {
     token = customHeader.trim();
-  } else if (authHeader.startsWith('Bearer ')) {
+  } else if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
     token = authHeader.slice(7).trim();
   }
 
   if (!token) {
-    return res.status(401).json({ error: 'Authentication required' });
+    res.status(401).json({ error: 'Authentication required' });
+    return null;
   }
   try {
     const verified = await verifyFirebaseIdToken(token);
     if (!verified) {
-      return res.status(401).json({ error: 'Invalid or expired authentication token' });
+      res.status(401).json({ error: 'Invalid or expired authentication token' });
+      return null;
     }
-    req.firebaseAuth = verified;
-    return next();
+    return verified;
   } catch (err) {
     console.error('Firebase auth verification failed:', err.message);
-    return res.status(401).json({ error: 'Authentication check failed' });
+    res.status(401).json({ error: 'Authentication check failed' });
+    return null;
   }
+}
+
+function parseJsonBody(req) {
+  if (!req.body) return {};
+  if (typeof req.body === 'string') {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  }
+  return req.body;
 }
 
 // --- Subscription Store (In-memory cache + Firestore REST sync) ---
@@ -353,7 +366,6 @@ async function persistSubToFirestore(record, idToken) {
       body: JSON.stringify(toFirestoreDoc(record)),
     });
     if (!res.ok) {
-      // Non-fatal fallback: in-memory store still holds the subscription for this instance.
       console.warn(`Firestore push sub sync returned ${res.status}`);
     }
   } catch (err) {
@@ -432,39 +444,47 @@ async function dispatchToSubscriptions(records, notificationPayload, idToken) {
   return { sent, pruned, failed };
 }
 
-const router = express.Router();
+// --- Portable Serverless + Express Route Handlers ---
 
-// Public configuration endpoint (public VAPID key only — never exposes private key)
-router.get('/config', (_req, res) => {
+export function handlePushConfig(req, res) {
+  if (req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
   const state = initVapid();
-  return res.json({
+  return res.status(200).json({
     configured: state.configured,
     publicKey: state.publicKey,
     isEphemeral: state.isEphemeral,
   });
-});
+}
 
-// Register or update the signed-in device's push subscription & preferences
-router.post('/subscribe', requireFirebaseAuth, async (req, res) => {
-  const { uid, idToken } = req.firebaseAuth;
+export async function handlePushSubscribe(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  const authInfo = await authenticateRequest(req, res);
+  if (!authInfo) return undefined;
+
+  const { uid, idToken } = authInfo;
   if (!subRateLimiter(uid)) {
     return res.status(429).json({ error: 'Too many subscription updates. Please wait a moment.' });
   }
 
   const state = initVapid();
-  const subCheck = validatePushSubscription(req.body?.subscription);
+  const body = parseJsonBody(req);
+  const subCheck = validatePushSubscription(body?.subscription);
   if (!subCheck.ok) {
     return res.status(400).json({ error: subCheck.error });
   }
 
-  const eventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+  const eventId = typeof body?.eventId === 'string' ? body.eventId.trim() : '';
   if (!SAFE_ID_RE.test(eventId)) {
     return res.status(400).json({ error: 'Invalid eventId' });
   }
 
-  const playerId = typeof req.body?.playerId === 'string' ? req.body.playerId.trim().slice(0, 128) : '';
-  const playerName = typeof req.body?.playerName === 'string' ? req.body.playerName.trim().slice(0, 80) : '';
-  const prefs = sanitizePrefs(req.body?.prefs);
+  const playerId = typeof body?.playerId === 'string' ? body.playerId.trim().slice(0, 128) : '';
+  const playerName = typeof body?.playerName === 'string' ? body.playerName.trim().slice(0, 80) : '';
+  const prefs = sanitizePrefs(body?.prefs);
 
   const id = getSubDocId(subCheck.subscription.endpoint);
   const vapidKeyHash = crypto.createHash('sha256').update(state.publicKey).digest('hex').slice(0, 16);
@@ -484,13 +504,19 @@ router.post('/subscribe', requireFirebaseAuth, async (req, res) => {
   subscriptionsById.set(id, record);
   await persistSubToFirestore(record, idToken);
 
-  return res.json({ ok: true, id, prefs });
-});
+  return res.status(200).json({ ok: true, id, prefs });
+}
 
-// Unsubscribe caller's own push endpoint
-router.post('/unsubscribe', requireFirebaseAuth, async (req, res) => {
-  const { uid, idToken } = req.firebaseAuth;
-  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+export async function handlePushUnsubscribe(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  const authInfo = await authenticateRequest(req, res);
+  if (!authInfo) return undefined;
+
+  const { uid, idToken } = authInfo;
+  const body = parseJsonBody(req);
+  const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
   if (!isAllowedPushEndpoint(endpoint)) {
     return res.status(400).json({ error: 'Invalid push endpoint' });
   }
@@ -504,24 +530,30 @@ router.post('/unsubscribe', requireFirebaseAuth, async (req, res) => {
   subscriptionsById.delete(id);
   await deleteSubFromFirestore(id, idToken);
 
-  return res.json({ ok: true });
-});
+  return res.status(200).json({ ok: true });
+}
 
-// Send a lock-screen push to subscribed players in the same event (excluding the sender)
-router.post('/send', requireFirebaseAuth, async (req, res) => {
-  const { uid, idToken } = req.firebaseAuth;
+export async function handlePushSend(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  const authInfo = await authenticateRequest(req, res);
+  if (!authInfo) return undefined;
+
+  const { uid, idToken } = authInfo;
   if (!sendRateLimiter(uid)) {
     return res.status(429).json({ error: 'Rate limit exceeded for notifications' });
   }
 
   const state = initVapid();
-  const check = validatePushPayload(req.body);
+  const body = parseJsonBody(req);
+  const check = validatePushPayload(body);
   if (!check.ok) {
     return res.status(400).json({ error: check.error });
   }
 
-  const { eventId, category, title, body, url, tag } = check.payload;
-  const includeSelf = req.body?.includeSelf === true && category === 'commissioner';
+  const { eventId, category, title, body: messageBody, url, tag } = check.payload;
+  const includeSelf = body?.includeSelf === true && category === 'commissioner';
   const currentVapidHash = crypto.createHash('sha256').update(state.publicKey).digest('hex').slice(0, 16);
 
   await syncSubsFromFirestore(idToken);
@@ -536,23 +568,33 @@ router.post('/send', requireFirebaseAuth, async (req, res) => {
   }
 
   if (targets.length === 0) {
-    return res.json({ ok: true, sent: 0, pruned: 0, failed: 0 });
+    return res.status(200).json({ ok: true, sent: 0, pruned: 0, failed: 0 });
   }
 
-  const result = await dispatchToSubscriptions(targets, { title, body, url, tag }, idToken);
-  return res.json({ ok: true, ...result });
-});
+  const result = await dispatchToSubscriptions(
+    targets,
+    { title, body: messageBody, url, tag },
+    idToken
+  );
+  return res.status(200).json({ ok: true, ...result });
+}
 
-// Send a test lock-screen push strictly to the caller's own subscribed device(s)
-router.post('/test', requireFirebaseAuth, async (req, res) => {
-  const { uid, idToken } = req.firebaseAuth;
+export async function handlePushTest(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  const authInfo = await authenticateRequest(req, res);
+  if (!authInfo) return undefined;
+
+  const { uid, idToken } = authInfo;
   if (!testRateLimiter(uid)) {
     return res.status(429).json({ error: 'Too many test alerts. Wait a moment and try again.' });
   }
 
   const state = initVapid();
   const currentVapidHash = crypto.createHash('sha256').update(state.publicKey).digest('hex').slice(0, 16);
-  const specificEndpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+  const body = parseJsonBody(req);
+  const specificEndpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
 
   await syncSubsFromFirestore(idToken, true);
 
@@ -571,7 +613,9 @@ router.post('/test', requireFirebaseAuth, async (req, res) => {
   }
 
   if (targets.length === 0) {
-    return res.status(404).json({ error: 'No active push subscription found for this device. Toggle alerts off and on again.' });
+    return res.status(404).json({
+      error: 'No active push subscription found for this device. Toggle alerts off and on again.',
+    });
   }
 
   const result = await dispatchToSubscriptions(
@@ -585,7 +629,14 @@ router.post('/test', requireFirebaseAuth, async (req, res) => {
     idToken
   );
 
-  return res.json({ ok: true, ...result });
-});
+  return res.status(200).json({ ok: true, ...result });
+}
+
+const router = express.Router();
+router.get('/config', handlePushConfig);
+router.post('/subscribe', handlePushSubscribe);
+router.post('/unsubscribe', handlePushUnsubscribe);
+router.post('/send', handlePushSend);
+router.post('/test', handlePushTest);
 
 export default router;
