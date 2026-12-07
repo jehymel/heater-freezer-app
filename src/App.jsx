@@ -40,7 +40,8 @@ import {
   Crown,
   Lock,
   Unlock,
-  BookOpen
+  BookOpen,
+  Trash2
 } from 'lucide-react';
 import { auth, db, publicCol, publicDoc, userPrefDoc } from './firebase';
 import RoundMatches from './RoundMatches';
@@ -266,6 +267,8 @@ export default function App() {
   const [commissionerUnlocked, setCommissionerUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [showPinPrompt, setShowPinPrompt] = useState(false);
+  const [confirmClearUpdates, setConfirmClearUpdates] = useState(false);
+  const [clearingUpdates, setClearingUpdates] = useState(false);
 
   const [newMasterPlayerName, setNewMasterPlayerName] = useState('');
   const [newMasterPlayerHcp, setNewMasterPlayerHcp] = useState('12');
@@ -2493,6 +2496,44 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    setConfirmClearUpdates(false);
+  }, [activeEventId, commissionerUnlocked]);
+
+  const handleClearLiveCourseUpdates = async () => {
+    if (!user || !activeEvent || !commissionerUnlocked || clearingUpdates) return;
+    setClearingUpdates(true);
+    try {
+      const actSnap = await getDocs(
+        query(publicCol('golf_activity'), where('eventId', '==', activeEvent.id))
+      );
+      if (actSnap.empty) {
+        showToast('Live Course Updates are already clear');
+        setConfirmClearUpdates(false);
+        return;
+      }
+      const refs = actSnap.docs.map((d) => d.ref);
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        refs.slice(i, i + CHUNK_SIZE).forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
+      setConfirmClearUpdates(false);
+      showToast(`Cleared ${refs.length} live course update${refs.length === 1 ? '' : 's'}`);
+    } catch (err) {
+      console.error('Clear live course updates error:', err);
+      showToast('Failed to clear live course updates', 'error');
+    } finally {
+      setClearingUpdates(false);
+    }
+  };
+
+  const totalEventActivitiesCount = useMemo(() => {
+    if (!activeEvent) return 0;
+    return activities.filter((a) => a.eventId === activeEvent.id).length;
+  }, [activities, activeEvent]);
+
   const eventActivities = useMemo(() => {
     if (!activeEvent) return [];
     return activities.filter((a) => a.eventId === activeEvent.id).slice(0, 6);
@@ -3639,9 +3680,43 @@ export default function App() {
 
             {eventActivities.length > 0 && (
               <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs">
-                <div className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-2.5 flex items-center gap-1.5">
-                  <Radio className={`w-3.5 h-3.5 ${theme.liveIcon}`} />
-                  Live Course Updates
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="text-xs font-bold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
+                    <Radio className={`w-3.5 h-3.5 ${theme.liveIcon}`} />
+                    Live Course Updates
+                  </div>
+                  {!isSpectator && commissionerUnlocked && (
+                    <div className="flex items-center gap-1.5">
+                      {confirmClearUpdates ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={clearingUpdates}
+                            onClick={handleClearLiveCourseUpdates}
+                            className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 transition-colors"
+                          >
+                            {clearingUpdates ? 'Clearing...' : 'Confirm Clear'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={clearingUpdates}
+                            onClick={() => setConfirmClearUpdates(false)}
+                            className="text-[11px] font-bold px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearUpdates(true)}
+                          className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-red-50 text-stone-600 hover:text-red-700 flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3" /> Clear
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-2">
                   {eventActivities.slice(0, 4).map((act) => (
@@ -3814,6 +3889,9 @@ export default function App() {
             handleUpdateRosterPlayer={handleUpdateRosterPlayer}
             handleToggleHandicapCheckIn={handleToggleHandicapCheckIn}
             handleSendCommissionerPush={handleSendCommissionerPush}
+            eventActivityCount={totalEventActivitiesCount}
+            clearingUpdates={clearingUpdates}
+            handleClearLiveCourseUpdates={handleClearLiveCourseUpdates}
             handleApproveHandicapCheckIn={handleApproveHandicapCheckIn}
             handleRejectHandicapCheckIn={handleRejectHandicapCheckIn}
             handleApproveAllHandicapCheckIns={handleApproveAllHandicapCheckIns}

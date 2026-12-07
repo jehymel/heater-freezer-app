@@ -108,6 +108,9 @@ export default function SetupTab({
   handleUpdateRosterPlayer,
   handleToggleHandicapCheckIn,
   handleSendCommissionerPush,
+  eventActivityCount = 0,
+  clearingUpdates = false,
+  handleClearLiveCourseUpdates,
   handleApproveHandicapCheckIn,
   handleRejectHandicapCheckIn,
   handleApproveAllHandicapCheckIns,
@@ -185,6 +188,11 @@ export default function SetupTab({
   const [showYardagesByCourseId, setShowYardagesByCourseId] = useState({});
   const [selectedTeeByCourseId, setSelectedTeeByCourseId] = useState({});
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState(null);
+  const [confirmClearUpdates, setConfirmClearUpdates] = useState(false);
+
+  useEffect(() => {
+    setConfirmClearUpdates(false);
+  }, [activeEvent?.id, commissionerUnlocked]);
 
   const playableEvents = (events || []).filter((ev) => !ev.isHistorical);
 
@@ -664,6 +672,55 @@ export default function SetupTab({
                 </button>
               </div>
             </form>
+
+            {handleClearLiveCourseUpdates && (
+              <div className="pt-3 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-stone-800">
+                    Live Course Updates Feed
+                  </div>
+                  <p className="text-[11px] text-stone-500">
+                    {eventActivityCount > 0
+                      ? `${eventActivityCount} update${eventActivityCount === 1 ? '' : 's'} currently shown on the Board for ${activeEvent.name}.`
+                      : 'No live course updates in the feed right now.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {confirmClearUpdates ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={clearingUpdates}
+                        onClick={async () => {
+                          await handleClearLiveCourseUpdates();
+                          setConfirmClearUpdates(false);
+                        }}
+                        className="text-xs font-bold px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 transition-colors"
+                      >
+                        {clearingUpdates ? 'Clearing...' : 'Confirm Clear'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={clearingUpdates}
+                        onClick={() => setConfirmClearUpdates(false)}
+                        className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={eventActivityCount === 0 || clearingUpdates}
+                      onClick={() => setConfirmClearUpdates(true)}
+                      className="text-xs font-bold px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-red-50 text-stone-700 hover:text-red-700 border border-stone-200 flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Clear Live Course Updates
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
