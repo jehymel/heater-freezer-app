@@ -42,12 +42,19 @@ const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 let vapidState = null;
 
+function cleanEnv(val) {
+  return String(val || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 function initVapid() {
   if (vapidState) return vapidState;
 
-  const envPub = (process.env.VAPID_PUBLIC_KEY || '').trim();
-  const envPriv = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const envSubject = (process.env.VAPID_SUBJECT || 'mailto:clubhouse@heaterfreezer.golf').trim();
+  const envPub = cleanEnv(process.env.VAPID_PUBLIC_KEY);
+  const envPriv = cleanEnv(process.env.VAPID_PRIVATE_KEY);
+  const envSubject = cleanEnv(process.env.VAPID_SUBJECT) || 'mailto:clubhouse@heaterfreezer.golf';
   const subject =
     envSubject.startsWith('mailto:') || envSubject.startsWith('https://')
       ? envSubject
@@ -417,6 +424,7 @@ async function dispatchToSubscriptions(records, notificationPayload, idToken) {
   let sent = 0;
   let pruned = 0;
   let failed = 0;
+  let lastError = '';
 
   await Promise.all(
     records.map(async (record) => {
@@ -428,20 +436,25 @@ async function dispatchToSubscriptions(records, notificationPayload, idToken) {
         sent += 1;
       } catch (err) {
         const statusCode = err?.statusCode;
+        const rawBody = typeof err?.body === 'string' ? err.body.slice(0, 160) : '';
+        const errMsg = `${statusCode ? `HTTP ${statusCode} ` : ''}${rawBody || err?.message || 'Push service error'}`.trim();
+        console.warn('Web push delivery failed:', { statusCode, reason: rawBody || err?.message });
         if (statusCode === 404 || statusCode === 410) {
           subscriptionsById.delete(record.id);
           pruned += 1;
+          lastError = 'Device push subscription expired (toggle alerts off and on again)';
           if (idToken) {
             await deleteSubFromFirestore(record.id, idToken);
           }
         } else {
           failed += 1;
+          lastError = errMsg;
         }
       }
     })
   );
 
-  return { sent, pruned, failed };
+  return { sent, pruned, failed, ...(lastError ? { lastError } : {}) };
 }
 
 // --- Portable Serverless + Express Route Handlers ---
@@ -556,7 +569,7 @@ export async function handlePushSend(req, res) {
   const includeSelf = body?.includeSelf === true && category === 'commissioner';
   const currentVapidHash = crypto.createHash('sha256').update(state.publicKey).digest('hex').slice(0, 16);
 
-  await syncSubsFromFirestore(idToken);
+  await syncSubsFromFirestore(idToken, true);
 
   const targets = [];
   for (const record of subscriptionsById.values()) {
@@ -601,10 +614,11 @@ export async function handlePushTest(req, res) {
   const targets = [];
   if (specificEndpoint && isAllowedPushEndpoint(specificEndpoint)) {
     const rec = subscriptionsById.get(getSubDocId(specificEndpoint));
-    if (rec && rec.uid === uid) {
+    if (rec && rec.uid === uid && (!rec.vapidKeyHash || rec.vapidKeyHash === currentVapidHash)) {
       targets.push(rec);
     }
-  } else {
+  }
+  if (targets.length === 0) {
     for (const record of subscriptionsById.values()) {
       if (record.uid !== uid) continue;
       if (record.vapidKeyHash && record.vapidKeyHash !== currentVapidHash) continue;
@@ -624,7 +638,7 @@ export async function handlePushTest(req, res) {
       title: 'Heater & Freezer Golf Club',
       body: 'Lock-screen alerts are active! You’ll get buzzed for trash talk, highlights, and tournament updates.',
       url: '/',
-      tag: 'hf-test-alert',
+      tag: `hf-test-${Date.now()}`,
     },
     idToken
   );

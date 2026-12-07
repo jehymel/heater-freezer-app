@@ -5,7 +5,15 @@ import { CacheFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 
-self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open('hf-push-assets-v1')
+      .then((cache) => cache.add('/pwa-192x192.png'))
+      .catch(() => {})
+      .then(() => self.skipWaiting())
+  );
+});
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
@@ -87,19 +95,24 @@ self.addEventListener('push', (event) => {
   const tag =
     typeof payload.tag === 'string' && payload.tag.trim()
       ? payload.tag.trim().slice(0, 64)
-      : 'hf-clubhouse';
+      : `hf-${Date.now()}`;
   const url = sanitizeTargetUrl(payload.url);
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      tag,
-      renotify: true,
-      vibrate: [120, 60, 120],
-      data: { url },
-    })
+    self.registration
+      .showNotification(title, {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag,
+        data: { url },
+      })
+      .catch(() =>
+        self.registration.showNotification(title, {
+          body,
+          data: { url },
+        })
+      )
   );
 });
 

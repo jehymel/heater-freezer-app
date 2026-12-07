@@ -242,6 +242,7 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
         }
         if (reg) {
           swRegRef.current = reg;
+          reg.update().catch(() => {});
         }
         if (!reg?.pushManager) return;
 
@@ -461,7 +462,20 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
         setErrorMessage(data?.error || 'Could not send test alert.');
         return false;
       }
-      setStatusMessage('Test alert sent — check your phone notification tray!');
+      if (!data?.sent) {
+        if (data?.pruned > 0) {
+          setIsSubscribed(false);
+          setErrorMessage('This device subscription expired. Tap Enable Lock-Screen Alerts to reconnect.');
+        } else {
+          setErrorMessage(
+            data?.lastError
+              ? `Push service rejected delivery (${data.lastError})`
+              : 'Push service did not accept the test alert. Toggle alerts off and on again.'
+          );
+        }
+        return false;
+      }
+      setStatusMessage('Test alert delivered! If no banner appeared on iPhone, check Settings → Notifications → Heater Golf (Banners on) and make sure Focus is off.');
       return true;
     } catch {
       setErrorMessage('Could not reach notification service.');

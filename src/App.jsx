@@ -1700,11 +1700,20 @@ export default function App() {
       includeSelf: true,
     });
     if (res?.ok) {
-      showToast(
-        res.sent > 0
-          ? `Lock-screen alert sent to ${res.sent} subscribed device${res.sent === 1 ? '' : 's'}`
-          : 'No players have enabled lock-screen alerts for this event yet'
-      );
+      if (res.sent > 0) {
+        showToast(
+          `Lock-screen alert sent to ${res.sent} subscribed device${res.sent === 1 ? '' : 's'}`
+        );
+      } else if (res.failed > 0 || res.pruned > 0) {
+        showToast(
+          res.lastError
+            ? `Alert delivery failed: ${res.lastError}`
+            : 'Subscribed devices expired or rejected delivery — have players re-enable alerts',
+          'error'
+        );
+      } else {
+        showToast('No players have enabled lock-screen alerts for this event yet');
+      }
       return res;
     }
     showToast(res?.error || 'Could not send alert right now', 'error');
