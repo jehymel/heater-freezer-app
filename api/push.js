@@ -198,9 +198,9 @@ export function createRateLimiter(maxRequests, windowMs) {
 let cachedCerts = null;
 let cachedCertsExpiry = 0;
 
-async function getFirebasePublicCerts() {
+async function getFirebasePublicCerts(forceRefresh = false) {
   const now = Date.now();
-  if (cachedCerts && now < cachedCertsExpiry) return cachedCerts;
+  if (!forceRefresh && cachedCerts && now < cachedCertsExpiry) return cachedCerts;
 
   const res = await fetch(FIREBASE_CERTS_URL);
   if (!res.ok) throw new Error(`Failed to fetch Firebase public keys (${res.status})`);
@@ -243,8 +243,12 @@ async function verifyFirebaseIdToken(idToken) {
   if (typeof payload?.exp !== 'number' || payload.exp <= nowSec) return null;
   if (typeof payload?.iat !== 'number' || payload.iat > nowSec + 300) return null;
 
-  const certs = await getFirebasePublicCerts();
-  const certPem = certs?.[header.kid];
+  let certs = await getFirebasePublicCerts();
+  let certPem = certs?.[header.kid];
+  if (!certPem) {
+    certs = await getFirebasePublicCerts(true);
+    certPem = certs?.[header.kid];
+  }
   if (!certPem) return null;
 
   const verifier = crypto.createVerify('RSA-SHA256');
@@ -257,11 +261,19 @@ async function verifyFirebaseIdToken(idToken) {
 }
 
 async function requireFirebaseAuth(req, res, next) {
+  const customHeader = req.headers['x-firebase-auth'];
   const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) {
+  let token = '';
+
+  if (typeof customHeader === 'string' && customHeader.trim()) {
+    token = customHeader.trim();
+  } else if (authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+  }
+
+  if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const token = authHeader.slice(7).trim();
   try {
     const verified = await verifyFirebaseIdToken(token);
     if (!verified) {

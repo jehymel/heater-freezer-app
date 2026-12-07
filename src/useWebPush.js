@@ -58,20 +58,46 @@ function arrayBufferToBase64Url(buf) {
   return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-async function getAuthHeaders() {
+async function getAuthHeaders(forceRefresh = false) {
   const currentUser = auth.currentUser;
   if (!currentUser) return null;
-  const idToken = await currentUser.getIdToken();
+  const idToken = await currentUser.getIdToken(forceRefresh);
   return {
-    Authorization: `Bearer ${idToken}`,
+    'X-Firebase-Auth': idToken,
     'Content-Type': 'application/json',
   };
+}
+
+async function authedPushFetch(url, payload) {
+  let headers = await getAuthHeaders(false);
+  if (!headers) {
+    return { res: null, data: { error: 'Still signing in — wait a moment and try again.' } };
+  }
+  let res = await fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 401) {
+    headers = await getAuthHeaders(true);
+    if (headers) {
+      res = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify(payload),
+      });
+    }
+  }
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
 }
 
 let cachedPushConfig = null;
 async function fetchPushConfig(force = false) {
   if (cachedPushConfig && !force) return cachedPushConfig;
-  const res = await fetch('/api/push/config');
+  const res = await fetch('/api/push/config', { credentials: 'same-origin' });
   if (!res.ok) throw new Error('Could not load notification config');
   const data = await res.json();
   cachedPushConfig = data;
@@ -87,27 +113,29 @@ export async function dispatchEventPush({
   tag,
   includeSelf = false,
 }) {
-  if (!eventId || !category || !title || !body) return { ok: false, sent: 0 };
+  if (!eventId || !category || !title || !body) {
+    return { ok: false, sent: 0, error: 'Missing alert details' };
+  }
   try {
-    const headers = await getAuthHeaders();
-    if (!headers) return { ok: false, sent: 0 };
-    const res = await fetch('/api/push/send', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        eventId,
-        category,
-        title: String(title).slice(0, 80),
-        body: String(body).slice(0, 240),
-        url,
-        tag,
-        includeSelf,
-      }),
+    const { res, data } = await authedPushFetch('/api/push/send', {
+      eventId,
+      category,
+      title: String(title).slice(0, 80),
+      body: String(body).slice(0, 240),
+      url,
+      tag,
+      includeSelf,
     });
-    if (!res.ok) return { ok: false, sent: 0 };
-    return await res.json();
+    if (!res || !res.ok) {
+      return {
+        ok: false,
+        sent: 0,
+        error: data?.error || (res ? `Alert request failed (${res.status})` : 'Not signed in yet'),
+      };
+    }
+    return data;
   } catch {
-    return { ok: false, sent: 0 };
+    return { ok: false, sent: 0, error: 'Could not reach the notification server' };
   }
 }
 
@@ -125,24 +153,18 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
   const syncSubscriptionWithServer = useCallback(
     async (subscription, nextPrefs) => {
       if (!subscription || !eventId) return false;
-      const headers = await getAuthHeaders();
-      if (!headers) return false;
       const jsonSub = subscription.toJSON();
-      const res = await fetch('/api/push/subscribe', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          subscription: {
-            endpoint: jsonSub.endpoint,
-            keys: jsonSub.keys,
-          },
-          eventId,
-          playerId: playerId || '',
-          playerName: playerName || '',
-          prefs: nextPrefs,
-        }),
+      const { res } = await authedPushFetch('/api/push/subscribe', {
+        subscription: {
+          endpoint: jsonSub.endpoint,
+          keys: jsonSub.keys,
+        },
+        eventId,
+        playerId: playerId || '',
+        playerName: playerName || '',
+        prefs: nextPrefs,
       });
-      return res.ok;
+      return Boolean(res && res.ok);
     },
     [eventId, playerId, playerName]
   );
@@ -306,14 +328,7 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
       const endpoint = existing?.endpoint || currentEndpointRef.current;
 
       if (endpoint) {
-        const headers = await getAuthHeaders();
-        if (headers) {
-          await fetch('/api/push/unsubscribe', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ endpoint }),
-          }).catch(() => {});
-        }
+        await authedPushFetch('/api/push/unsubscribe', { endpoint }).catch(() => {});
       }
 
       if (existing) {
@@ -359,19 +374,11 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
     setStatusMessage('');
     setIsBusy(true);
     try {
-      const headers = await getAuthHeaders();
-      if (!headers) {
-        setErrorMessage('Sign-in is still loading. Try again in a second.');
-        return false;
-      }
-      const res = await fetch('/api/push/test', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ endpoint: currentEndpointRef.current || undefined }),
+      const { res, data } = await authedPushFetch('/api/push/test', {
+        endpoint: currentEndpointRef.current || undefined,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setErrorMessage(data.error || 'Could not send test alert.');
+      if (!res || !res.ok) {
+        setErrorMessage(data?.error || 'Could not send test alert.');
         return false;
       }
       setStatusMessage('Test alert sent — check your phone notification tray!');

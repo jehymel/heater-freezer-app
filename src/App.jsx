@@ -1707,7 +1707,7 @@ export default function App() {
       );
       return res;
     }
-    showToast('Could not send alert right now', 'error');
+    showToast(res?.error || 'Could not send alert right now', 'error');
     return { ok: false, sent: 0 };
   };
 
