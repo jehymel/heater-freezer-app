@@ -352,7 +352,7 @@ async function verifyFirebaseIdToken(idToken) {
   return { uid: payload.sub, idToken };
 }
 
-async function authenticateRequest(req, res) {
+export async function authenticateRequest(req, res) {
   const customHeader = req.headers['x-firebase-auth'];
   const authHeader = req.headers.authorization || '';
   let token = '';
@@ -489,10 +489,18 @@ async function syncSubsFromFirestore(idToken, force = false) {
     if (!res.ok) return;
     const data = await res.json();
     const docs = Array.isArray(data?.documents) ? data.documents : [];
+    const seenIds = new Set();
     for (const doc of docs) {
       const parsed = fromFirestoreDoc(doc);
       if (parsed && parsed.uid && parsed.eventId) {
+        seenIds.add(parsed.id);
         subscriptionsById.set(parsed.id, parsed);
+      }
+    }
+    // Reconcile subscriptions removed from Firestore (keep brand-new writes <5s old for eventual consistency)
+    for (const [id, rec] of subscriptionsById.entries()) {
+      if (!seenIds.has(id) && now - (rec.updatedAt || 0) > 5_000) {
+        subscriptionsById.delete(id);
       }
     }
     lastFirestoreSyncAt = now;

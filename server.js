@@ -15,10 +15,13 @@ const isProd = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
 
-  app.use(express.json({ limit: '15mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
-  app.post('/api/parse-scorecard', parseScorecardHandler);
-  app.use('/api/push', pushRouter);
+  app.all('/api/parse-scorecard', express.json({ limit: '15mb' }), parseScorecardHandler);
+  app.use('/api/push', express.json({ limit: '64kb' }), pushRouter);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

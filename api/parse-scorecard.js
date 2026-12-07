@@ -2,8 +2,10 @@
 // Parses a golf scorecard photo using @google/genai (gemini-4-hydrogen) and returns structured JSON.
 
 import { GoogleGenAI, Type } from '@google/genai';
+import { authenticateRequest, createRateLimiter } from './_pushCore.js';
 
 const MODEL_NAME = 'gemini-4-hydrogen';
+const scanRateLimiter = createRateLimiter(10, 60_000);
 
 const SCORECARD_PROMPT = `You are a golf scorecard parser. Extract the course details, all tee boxes (including each hole's yardage for every tee box), and the 18-hole Pars and Handicap/Stroke Indexes (SI) from this scorecard image.
 
@@ -125,6 +127,15 @@ const MAX_IMAGE_BASE64_LENGTH = 14 * 1024 * 1024;
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const authInfo = await authenticateRequest(req, res);
+  if (!authInfo) return undefined;
+
+  if (!scanRateLimiter(authInfo.uid)) {
+    return res.status(429).json({
+      error: 'Too many scorecard scans in a short time. Please wait a minute and try again.',
+    });
   }
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();

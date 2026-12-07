@@ -31,6 +31,7 @@ import {
   Users,
   X
 } from 'lucide-react';
+import { auth } from './firebase';
 import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
 import { TEAM_COLOR_PALETTE } from './seedData';
 import {
@@ -193,12 +194,31 @@ export default function SetupTab({
     setIsScanning(true);
     try {
       const { base64, mimeType } = await compressImageToBase64(file);
-      const res = await fetch('/api/parse-scorecard', {
+      const getToken = async (force = false) =>
+        auth.currentUser ? await auth.currentUser.getIdToken(force) : '';
+      let idToken = await getToken(false);
+      let res = await fetch('/api/parse-scorecard', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { 'X-Firebase-Auth': idToken } : {}),
+        },
         body: JSON.stringify({ imageBase64: base64, mimeType })
       });
-      const data = await res.json();
+      if (res.status === 401 && auth.currentUser) {
+        idToken = await getToken(true);
+        res = await fetch('/api/parse-scorecard', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(idToken ? { 'X-Firebase-Auth': idToken } : {}),
+          },
+          body: JSON.stringify({ imageBase64: base64, mimeType })
+        });
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || 'Could not scan scorecard.');
       }

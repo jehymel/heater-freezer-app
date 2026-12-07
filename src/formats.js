@@ -211,17 +211,20 @@ export function calculateCourseHandicap(
     return Math.round(index);
   }
 
+  const explicitPar =
+    typeof parTotal === 'number' || typeof parTotal === 'string' ? Number(parTotal) : NaN;
+  const coursePar = Number(courseOrTee.parTotal);
   const computedPar =
-    Number(parTotal) ||
-    Number(courseOrTee.parTotal) ||
+    (Number.isFinite(explicitPar) && explicitPar >= 27 && explicitPar <= 90 ? explicitPar : 0) ||
+    (Number.isFinite(coursePar) && coursePar >= 27 && coursePar <= 90 ? coursePar : 0) ||
     (Array.isArray(courseOrTee.holes) && courseOrTee.holes.length > 0
       ? courseOrTee.holes.reduce((sum, h) => sum + (Number(h?.par) || 4), 0)
       : 72);
 
   if (Number.isFinite(rating) && rating > 0) {
-    return Math.round(index * (slope / 113) + (rating - computedPar));
+    return Math.round(index * (slope / 113) + (rating - computedPar)) || 0;
   }
-  return Math.round(index * (slope / 113));
+  return Math.round(index * (slope / 113)) || 0;
 }
 
 export function getStrokesForHole(playingHandicap, strokeIndex) {
