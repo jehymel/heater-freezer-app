@@ -6,6 +6,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BellRing,
   BookOpen,
   Calendar,
   Camera,
@@ -19,6 +20,7 @@ import {
   Loader2,
   Lock,
   Plus,
+  Send,
   Settings,
   ShieldCheck,
   Snowflake,
@@ -101,6 +103,7 @@ export default function SetupTab({
   handleTogglePlayerInEvent,
   handleUpdateRosterPlayer,
   handleToggleHandicapCheckIn,
+  handleSendCommissionerPush,
   handleApproveHandicapCheckIn,
   handleRejectHandicapCheckIn,
   handleApproveAllHandicapCheckIns,
@@ -130,6 +133,9 @@ export default function SetupTab({
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState('');
   const [scannedDraft, setScannedDraft] = useState(null);
+  const [commPushTitle, setCommPushTitle] = useState('');
+  const [commPushBody, setCommPushBody] = useState('');
+  const [commPushSending, setCommPushSending] = useState(false);
 
   const [tripInfoDraft, setTripInfoDraft] = useState(() => ({
     location: activeEvent?.location || '',
@@ -567,6 +573,76 @@ export default function SetupTab({
       {/* SUB-TAB B: CURRENT EVENT CONFIGURATION */}
       {setupSubTab === 'eventConfig' && (
         <div className={`space-y-4 ${!commissionerUnlocked ? 'opacity-60 pointer-events-none' : ''}`}>
+          <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
+                  <BellRing className={`w-4 h-4 ${theme.primaryIconText}`} />
+                  <span>Send Lock-Screen Group Alert</span>
+                </h2>
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  Buzz every golfer who enabled Lock-Screen Alerts for {activeEvent.name} (tee time shifts, weather delays, dinner calls).
+                </p>
+              </div>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!commPushBody.trim() || commPushSending) return;
+                setCommPushSending(true);
+                try {
+                  const res = await handleSendCommissionerPush?.({
+                    title: commPushTitle.trim() || `${activeEvent.name} Alert`,
+                    body: commPushBody.trim(),
+                  });
+                  if (res?.ok) {
+                    setCommPushBody('');
+                  }
+                } finally {
+                  setCommPushSending(false);
+                }
+              }}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+            >
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+                  Alert Title
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  placeholder={`${activeEvent.name} Alert`}
+                  value={commPushTitle}
+                  onChange={(e) => setCommPushTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-semibold"
+                />
+              </div>
+              <div className="sm:col-span-5">
+                <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+                  Message
+                </label>
+                <input
+                  type="text"
+                  maxLength={240}
+                  placeholder="e.g. Tee times pushed 15 min — meet at range by 8:15 AM"
+                  value={commPushBody}
+                  onChange={(e) => setCommPushBody(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <button
+                  type="submit"
+                  disabled={!commPushBody.trim() || commPushSending}
+                  className={`w-full py-2.5 px-3 rounded-xl ${theme.headerBg} text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50`}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {commPushSending ? 'Sending…' : 'Send Alert'}
+                </button>
+              </div>
+            </form>
+          </section>
+
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
             <h2 className="font-bold text-sm text-stone-900">Event Settings</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

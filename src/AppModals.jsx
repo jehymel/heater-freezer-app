@@ -9,6 +9,7 @@ import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 import MyGolfCard from './MyGolfCard';
 import PlayerGuideModal from './PlayerGuideModal';
 import PWAInstallButton from './PWAInstallButton';
+import PushNotificationPanel from './PushNotificationPanel';
 import {
   formatHandicapIndex,
   parseHandicapIndex,
@@ -381,6 +382,14 @@ export default function AppModals({
                 </button>
               </div>
 
+              <PushNotificationPanel
+                theme={theme}
+                eventId={activeEvent?.id}
+                playerId={playingAsPlayer?.playerId || ''}
+                playerName={playingAsPlayer?.name || ''}
+                compact
+              />
+
               <PWAInstallButton theme={theme} compact />
             </div>
           </div>
@@ -515,6 +524,13 @@ export default function AppModals({
                   </button>
                 </div>
               </form>
+
+              <PushNotificationPanel
+                theme={theme}
+                eventId={activeEvent?.id}
+                playerId={playingAsPlayer?.playerId || ''}
+                playerName={playingAsPlayer?.name || ''}
+              />
 
               <PWAInstallButton theme={theme} />
 

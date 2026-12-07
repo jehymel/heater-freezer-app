@@ -266,7 +266,7 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
     setText(doc, COLORS.stone500);
     doc.text('Tap', bx + bw - 8, by + 76, { align: 'right' });
 
-    // Home screen tip
+    // Home screen & alerts tip
     setDraw(doc, COLORS.stone200);
     doc.setLineWidth(0.5);
     doc.line(bx, by + 95, bx + bw, by + 95);
@@ -276,13 +276,13 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
     doc.text('iPhone:', bx + 2, by + 107);
     doc.setFont('helvetica', 'normal');
     setText(doc, COLORS.stone700);
-    doc.text('Share button  ->  Add to Home Screen', bx + 31, by + 107);
+    doc.text('Share -> Add to Home Screen (needed for alerts)', bx + 31, by + 107);
     doc.setFont('helvetica', 'bold');
     setText(doc, COLORS.burgundy);
-    doc.text('Android:', bx + 2, by + 118);
+    doc.text('Alerts:', bx + 2, by + 118);
     doc.setFont('helvetica', 'normal');
     setText(doc, COLORS.stone700);
-    doc.text('Menu (3 dots)  ->  Add to Home Screen', bx + 36, by + 118);
+    doc.text('Turn on Lock-Screen Alerts inside Choose Profile', bx + 31, by + 118);
   }
 
   // =========================================================================

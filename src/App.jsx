@@ -73,6 +73,7 @@ import {
 } from './formats';
 import { buildHoleAutoAlert, buildCloseoutAutoAlert } from './trashTalkUtils';
 import { useKeepAwake } from './useKeepAwake';
+import { dispatchEventPush } from './useWebPush';
 import {
   EVENT_THEMES,
   getEventTheme,
@@ -1669,6 +1670,45 @@ export default function App() {
         ? 'Pre-trip GHIN check-in opened for players'
         : 'Handicap check-in locked — roster indexes are set'
     );
+    if (isOpen) {
+      dispatchEventPush({
+        eventId: activeEvent.id,
+        category: 'commissioner',
+        title: `${activeEvent.name} · GHIN Check-In Open`,
+        body: 'Tap Choose Profile to confirm or update your GHIN Index before Round 1.',
+        url: '/',
+        tag: `hf-ghin-${activeEvent.id}`,
+      });
+    }
+  };
+
+  const handleSendCommissionerPush = async ({ title, body }) => {
+    if (!activeEvent) return { ok: false, sent: 0 };
+    const cleanTitle = (title || `${activeEvent.name} Alert`).trim().slice(0, 80);
+    const cleanBody = (body || '').trim().slice(0, 240);
+    if (!cleanBody) {
+      showToast('Enter an alert message first', 'error');
+      return { ok: false, sent: 0 };
+    }
+    const res = await dispatchEventPush({
+      eventId: activeEvent.id,
+      category: 'commissioner',
+      title: cleanTitle,
+      body: cleanBody,
+      url: '/',
+      tag: `hf-comm-${Date.now()}`,
+      includeSelf: true,
+    });
+    if (res?.ok) {
+      showToast(
+        res.sent > 0
+          ? `Lock-screen alert sent to ${res.sent} subscribed device${res.sent === 1 ? '' : 's'}`
+          : 'No players have enabled lock-screen alerts for this event yet'
+      );
+      return res;
+    }
+    showToast('Could not send alert right now', 'error');
+    return { ok: false, sent: 0 };
   };
 
   const handlePlayerHandicapCheckIn = async ({ playerId, mode = 'confirm', proposedHandicap, ghinNumber }) => {
@@ -2187,6 +2227,14 @@ export default function App() {
         createdAt: Date.now()
       });
       showToast('Note posted to the board!');
+      dispatchEventPush({
+        eventId: activeEvent.id,
+        category: 'trashTalk',
+        title: `${(senderName || 'Family / Spectator').trim().slice(0, 40)} cheered from home`,
+        body: body.trim().slice(0, 200),
+        url: '/',
+        tag: `hf-spec-${activeEvent.id}`,
+      });
       return true;
     } catch (err) {
       console.error('Post spectator message error:', err);
@@ -2234,6 +2282,14 @@ export default function App() {
             body: alert.body,
             authorUid: user.uid,
             createdAt: Date.now()
+          });
+          dispatchEventPush({
+            eventId,
+            category: 'highlights',
+            title: `${alert.badge || 'Course Alert'} · Hole ${holeNumber}`,
+            body: alert.body,
+            url: '/',
+            tag: `hf-hole-${roundId}-${holeNumber}`,
           });
         }
       } catch {
@@ -2303,6 +2359,14 @@ export default function App() {
                   authorUid: user.uid,
                   createdAt: Date.now()
                 });
+                dispatchEventPush({
+                  eventId: event.id,
+                  category: 'closeouts',
+                  title: `Match Closed Out · ${ampMatch[1]}`,
+                  body: alert.body,
+                  url: '/',
+                  tag: `hf-closeout-${round.id}-${matchId}`,
+                });
               }
             } else {
               await deleteDoc(publicDoc('golf_messages', docId)).catch(() => {});
@@ -2343,6 +2407,16 @@ export default function App() {
         createdAt: Date.now()
       });
       showToast(validPhoto ? 'Photo dropped on the board!' : 'Trash talk posted!');
+      dispatchEventPush({
+        eventId: activeEvent.id,
+        category: 'trashTalk',
+        title: validPhoto
+          ? `${playingAsPlayer.name} dropped a photo`
+          : `${playingAsPlayer.name} in Trash Talk`,
+        body: cleanBody || 'New clubhouse photo posted on the board!',
+        url: '/',
+        tag: `hf-tt-${activeEvent.id}`,
+      });
       return true;
     } catch (err) {
       console.error('Post trash talk error:', err);
@@ -3655,6 +3729,7 @@ export default function App() {
             handleTogglePlayerInEvent={handleTogglePlayerInEvent}
             handleUpdateRosterPlayer={handleUpdateRosterPlayer}
             handleToggleHandicapCheckIn={handleToggleHandicapCheckIn}
+            handleSendCommissionerPush={handleSendCommissionerPush}
             handleApproveHandicapCheckIn={handleApproveHandicapCheckIn}
             handleRejectHandicapCheckIn={handleRejectHandicapCheckIn}
             handleApproveAllHandicapCheckIns={handleApproveAllHandicapCheckIns}

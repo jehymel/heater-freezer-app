@@ -216,7 +216,7 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
                 <div className="flex items-center gap-1.5 text-[10px] text-stone-600 pt-1 border-t border-stone-200">
                   <Smartphone className="w-3.5 h-3.5 text-[#8B1E24] shrink-0" />
                   <span>
-                    <strong className="text-stone-800">iPhone:</strong> Share → Add to Home Screen
+                    <strong className="text-stone-800">Phone App &amp; Alerts:</strong> Add to Home Screen, then turn on <strong className="text-stone-800">Lock-Screen Alerts</strong>.
                   </span>
                 </div>
               </PhoneMockFrame>

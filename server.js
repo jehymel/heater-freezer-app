@@ -5,6 +5,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import parseScorecardHandler from './api/parse-scorecard.js';
+import pushRouter from './api/push.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +18,7 @@ async function startServer() {
   app.use(express.json({ limit: '15mb' }));
 
   app.post('/api/parse-scorecard', parseScorecardHandler);
+  app.use('/api/push', pushRouter);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
