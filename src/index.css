@@ -4,6 +4,36 @@ html,
 body {
   background-color: #8B1E24;
   overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Eliminate 300ms delay & accidental double-tap zoom while rapidly tapping score buttons */
+button,
+a,
+[role="button"],
+input,
+select,
+textarea,
+summary {
+  touch-action: manipulation;
+}
+
+/* Prevent iOS Safari auto-zoom when tapping form controls (< 16px) on touch phones */
+@media (max-width: 639px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* Hide scrollbars cleanly on horizontal mobile chip/hole strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media print {

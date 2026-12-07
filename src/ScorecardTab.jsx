@@ -367,7 +367,18 @@ export default function ScorecardTab({
     }
   };
 
+  const triggerTapHaptic = () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(8);
+      } catch {
+        // Ignore browsers blocking vibration
+      }
+    }
+  };
+
   const onWrappedScoreChange = (rp, holeIdx, delta) => {
+    triggerTapHaptic();
     const hole = holesList[holeIdx] || currentHole;
     const prevGross = getHoleScoreFromMap(
       effectiveScoresMap,
@@ -398,6 +409,7 @@ export default function ScorecardTab({
   };
 
   const onWrappedClearHoleScore = (rp, holeIdx) => {
+    triggerTapHaptic();
     const hole = holesList[holeIdx] || currentHole;
     const prevGross = getHoleScoreFromMap(
       effectiveScoresMap,
@@ -419,6 +431,7 @@ export default function ScorecardTab({
   };
 
   const onWrappedPairScoreChange = (pair, holeIdx, delta) => {
+    triggerTapHaptic();
     const hole = holesList[holeIdx] || currentHole;
     const prevGross = getPairHoleGross(pair.playerIds, hole.number);
     const nextVal =
@@ -1117,7 +1130,7 @@ export default function ScorecardTab({
           })}
         </div>
       ) : (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {selectedMatchGroup && (
             <button
               onClick={() => setScorecardFilter('matchGroup')}
@@ -1278,9 +1291,9 @@ export default function ScorecardTab({
             </div>
           )}
 
-          <div className="text-[11px] text-stone-500 px-1 flex items-center justify-between">
-            <span>Tap any hole cell to jump straight to that hole to edit.</span>
-            <span className="font-semibold text-stone-700">{activeRound.name}</span>
+          <div className="text-[11px] text-stone-500 px-1 flex items-center justify-between gap-2">
+            <span>Tap any hole to edit · <span className="sm:hidden">Swipe → for more holes</span><span className="hidden sm:inline">Full 18-hole overview</span></span>
+            <span className="font-semibold text-stone-700 shrink-0">{activeRound.name}</span>
           </div>
           {[0, 9].map((startIdx) => {
             const nineHoles = holesList.slice(startIdx, startIdx + 9);
@@ -1330,11 +1343,11 @@ export default function ScorecardTab({
                   <span>{isFront ? 'Front 9 (Holes 1–9)' : 'Back 9 (Holes 10–18)'}</span>
                   <span className="text-stone-500">Par {ninePar}</span>
                 </div>
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-center text-xs border-collapse">
                     <thead>
                       <tr className={`${theme.headerBg} text-white`}>
-                        <th className="py-2 px-2.5 text-left min-w-[105px] sticky left-0 z-10 bg-inherit">
+                        <th className="py-2.5 px-2.5 text-left min-w-[108px] sticky left-0 z-20 bg-inherit shadow-[2px_0_6px_-2px_rgba(0,0,0,0.2)]">
                           {isGroupScrambleRound ? 'Group' : isCaptainsChoiceRound ? 'Pair' : 'Golfer'}
                         </th>
                         {nineHoles.map((h, i) => {
@@ -1342,7 +1355,7 @@ export default function ScorecardTab({
                           return (
                             <th
                               key={h.number}
-                              className={`py-1.5 px-1 min-w-[34px] ${
+                              className={`py-2 px-1 min-w-[38px] ${
                                 isActiveCol ? 'bg-amber-400/30 ring-1 ring-inset ring-amber-300/60' : ''
                               }`}
                             >
@@ -1352,64 +1365,64 @@ export default function ScorecardTab({
                                   setActiveHoleIdx(startIdx + i);
                                   setViewMode('hole');
                                 }}
-                                className="w-full hover:underline"
+                                className="w-full min-h-[28px] hover:underline"
                               >
                                 {h.number}
                               </button>
                             </th>
                           );
                         })}
-                        <th className="py-1.5 px-2 bg-black/20 min-w-[40px]">
+                        <th className="py-2 px-2 bg-black/20 min-w-[42px]">
                           {isFront ? 'OUT' : 'IN'}
                         </th>
                         {!isFront && (
-                          <th className="py-1.5 px-2 bg-black/30 min-w-[44px]">TOT</th>
+                          <th className="py-2 px-2 bg-black/30 min-w-[44px]">TOT</th>
                         )}
                         {!isFront && showNetCol && (
-                          <th className="py-1.5 px-2 bg-black/40 min-w-[48px]">NET</th>
+                          <th className="py-2 px-2 bg-black/40 min-w-[48px]">NET</th>
                         )}
                       </tr>
                       <tr className="bg-stone-100 text-stone-600 text-[10px] border-b border-stone-200">
-                        <td className="py-1 px-2.5 text-left font-bold sticky left-0 bg-stone-100">
+                        <td className="py-1.5 px-2.5 text-left font-bold sticky left-0 z-10 bg-stone-100 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
                           Par
                         </td>
                         {nineHoles.map((h, i) => (
                           <td
                             key={h.number}
-                            className={`py-1 px-1 font-semibold ${
+                            className={`py-1.5 px-1 font-semibold ${
                               startIdx + i === safeHoleIdx ? 'bg-amber-100/60 text-stone-900' : ''
                             }`}
                           >
                             {h.par}
                           </td>
                         ))}
-                        <td className="py-1 px-2 font-bold text-stone-800">{ninePar}</td>
+                        <td className="py-1.5 px-2 font-bold text-stone-800">{ninePar}</td>
                         {!isFront && (
-                          <td className="py-1 px-2 font-bold text-stone-800">
+                          <td className="py-1.5 px-2 font-bold text-stone-800">
                             {activeCourse?.parTotal || 72}
                           </td>
                         )}
                         {!isFront && showNetCol && (
-                          <td className="py-1 px-2 font-bold text-stone-500">+/-</td>
+                          <td className="py-1.5 px-2 font-bold text-stone-500">+/-</td>
                         )}
                       </tr>
                       <tr className="bg-stone-50 text-stone-400 text-[9px] border-b border-stone-200">
-                        <td className="py-0.5 px-2.5 text-left font-semibold sticky left-0 bg-stone-50">
+                        <td className="py-1 px-2.5 text-left font-semibold sticky left-0 z-10 bg-stone-50 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
                           HCP
                         </td>
                         {nineHoles.map((h, i) => (
                           <td
                             key={h.number}
-                            className={`py-0.5 px-1 ${
+                            className={`py-1 px-1 ${
                               startIdx + i === safeHoleIdx ? 'bg-amber-50/70 text-stone-600 font-bold' : ''
                             }`}
                           >
                             {h.si ?? h.handicap ?? i + startIdx + 1}
                           </td>
                         ))}
-                        <td className="py-0.5 px-2">–</td>
-                        {!isFront && <td className="py-0.5 px-2">–</td>}
-                        {!isFront && showNetCol && <td className="py-0.5 px-2">–</td>}
+                        <td className="py-1 px-2">–</td>
+                        {!isFront && <td className="py-1 px-2">–</td>}
+                        {!isFront && showNetCol && <td className="py-1 px-2">–</td>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
@@ -1418,7 +1431,7 @@ export default function ScorecardTab({
                         const hasAny = row.scores.some((v) => v !== null);
                         return (
                           <tr key={row.id} className="hover:bg-stone-50/70">
-                            <td className="py-2 px-2.5 text-left font-bold text-stone-900 sticky left-0 bg-white border-r border-stone-100">
+                            <td className="py-2 px-2.5 text-left font-bold text-stone-900 sticky left-0 z-10 bg-white border-r border-stone-100 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
                               <div className="flex items-center gap-1.5 max-w-[115px]">
                                 <span
                                   className="w-2 h-2 rounded-full shrink-0"
@@ -1433,7 +1446,7 @@ export default function ScorecardTab({
                               return (
                                 <td
                                   key={h.number}
-                                  className={`py-1.5 px-0.5 ${
+                                  className={`py-1 px-0.5 ${
                                     isActiveCol
                                       ? 'bg-amber-50/80'
                                       : g === null
@@ -1447,7 +1460,7 @@ export default function ScorecardTab({
                                       setActiveHoleIdx(startIdx + i);
                                       setViewMode('hole');
                                     }}
-                                    className="w-full flex items-center justify-center rounded hover:bg-stone-100 py-0.5"
+                                    className="w-full min-h-[40px] flex items-center justify-center rounded-lg hover:bg-stone-100 active:bg-stone-200/70 py-1.5"
                                     title={`Edit Hole ${h.number}`}
                                   >
                                     <ScoreBadge score={g} par={h.par} size="sm" />
@@ -1491,7 +1504,7 @@ export default function ScorecardTab({
         <>
       {/* 18-Hole Quick-Jump Strip */}
       <div className="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {(activeCourse.holes || DEFAULT_PAR72_HOLES).map((h, idx) => {
             const isCurrent = idx === safeHoleIdx;
             const complete = isCaptainsChoiceRound
@@ -2207,8 +2220,8 @@ export default function ScorecardTab({
         </div>
       )}
 
-      {/* Bottom Hole Navigation Bar (Highlights in Green/Gold once hole is complete) */}
-      <div className="flex items-center justify-between gap-2 pt-1">
+      {/* Sticky Thumb-Zone Hole Navigation Bar on Mobile (Highlights once hole is complete) */}
+      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:static z-20 flex items-center justify-between gap-2 p-2 rounded-2xl bg-white/95 backdrop-blur-md border border-stone-200/90 shadow-lg sm:bg-transparent sm:backdrop-blur-none sm:p-0 sm:pt-1 sm:border-0 sm:shadow-none">
         <button
           type="button"
           onClick={() => {
@@ -2217,17 +2230,17 @@ export default function ScorecardTab({
             if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           disabled={safeHoleIdx === 0}
-          className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-35 disabled:cursor-not-allowed transition-all"
+          className="flex items-center justify-center gap-1.5 px-4 py-3 min-h-[44px] rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 active:scale-[0.98] disabled:opacity-35 disabled:cursor-not-allowed transition-all"
         >
           <ChevronLeft className="w-4 h-4" />
-          Prev Hole
+          Prev
         </button>
 
         {safeHoleIdx < holesList.length - 1 ? (
           <button
             type="button"
             onClick={() => advanceToNextHole(true)}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-extrabold transition-all active:scale-[0.99] ${
+            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 min-h-[44px] rounded-xl text-sm font-extrabold transition-all active:scale-[0.98] ${
               isCurrentHoleComplete
                 ? `${theme.headerBg} text-white shadow-md ring-2 ${theme.accentRing}`
                 : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-50'
@@ -2245,7 +2258,7 @@ export default function ScorecardTab({
               setViewMode('fullCard');
               if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-extrabold transition-all ${
+            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-3 min-h-[44px] rounded-xl text-sm font-extrabold transition-all active:scale-[0.98] ${
               isCurrentHoleComplete
                 ? `${theme.headerBg} text-white shadow-md ring-2 ${theme.accentRing}`
                 : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-50'

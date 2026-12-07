@@ -8,6 +8,7 @@ import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 import MyGolfCard from './MyGolfCard';
 import PlayerGuideModal from './PlayerGuideModal';
+import PWAInstallButton from './PWAInstallButton';
 import {
   formatHandicapIndex,
   parseHandicapIndex,
@@ -379,6 +380,8 @@ export default function AppModals({
                   Spectator / Show All Players
                 </button>
               </div>
+
+              <PWAInstallButton theme={theme} compact />
             </div>
           </div>
         </div>
@@ -512,6 +515,8 @@ export default function AppModals({
                   </button>
                 </div>
               </form>
+
+              <PWAInstallButton theme={theme} />
 
               <div className="pt-2 border-t border-stone-200 flex items-center justify-between gap-2 text-xs">
                 <button

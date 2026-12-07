@@ -52,6 +52,7 @@ import AppModals from './AppModals';
 import SpectatorMessageBoard from './SpectatorMessageBoard';
 import TrashTalkBoard from './TrashTalkBoard';
 import RoundAwards from './RoundAwards';
+import PWAInstallButton from './PWAInstallButton';
 import {
   applyApproveAllCheckInsToRoster,
   applyApproveCheckInToRoster,
@@ -257,6 +258,7 @@ export default function App() {
   const [showCreateEventModal, setShowCreateEventModal] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [toast, setToast] = useState(null);
+  const [mobileHeaderCompact, setMobileHeaderCompact] = useState(false);
 
   const [commissionerUnlocked, setCommissionerUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -313,6 +315,25 @@ export default function App() {
       setOfflineSavedCount(0);
     }
   }, [isOnline, hasPendingWrites]);
+
+  // Compact the mobile sticky header after scrolling down to reclaim vertical space on phones
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      const y = window.scrollY || 0;
+      setMobileHeaderCompact((prev) => {
+        if (!prev && y > 64) return true;
+        if (prev && y < 20) return false;
+        return prev;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    setMobileHeaderCompact(false);
+  }, [activeTab]);
 
   // 1. Firebase Auth
   useEffect(() => {
@@ -3001,7 +3022,13 @@ export default function App() {
   ];
 
   return (
-    <div className={`min-h-screen ${theme.surfaceBg} text-[#1C2421] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-12 font-sans`}>
+    <div
+      className={`min-h-screen ${theme.surfaceBg} text-[#1C2421] ${
+        activeTab === 'scorecard'
+          ? 'pb-[calc(7.5rem+env(safe-area-inset-bottom))]'
+          : 'pb-[calc(6rem+env(safe-area-inset-bottom))]'
+      } sm:pb-12 font-sans`}
+    >
       {toast && (
         <div className="fixed left-1/2 -translate-x-1/2 z-50" style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}>
           <div
@@ -3037,8 +3064,12 @@ export default function App() {
 
       {/* TOP HEADER */}
       <header className={`${theme.headerBg} text-white border-b-4 ${theme.headerBorder} sticky top-0 z-30 shadow-md`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="max-w-4xl mx-auto px-3 sm:px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10 text-[11px]">
+        <div className={`max-w-4xl mx-auto px-3 sm:px-4 ${mobileHeaderCompact ? 'py-2 sm:py-2.5' : 'py-2.5'}`}>
+          <div
+            className={`${
+              mobileHeaderCompact ? 'hidden sm:flex' : 'flex'
+            } items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10 text-[11px]`}
+          >
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/25 border border-white/10 font-semibold">
                 <span
@@ -3127,6 +3158,8 @@ export default function App() {
                   <BookOpen className={`w-3.5 h-3.5 ${theme.accentText}`} />
                   <span className="hidden sm:inline">Guide</span>
                 </button>
+
+                <PWAInstallButton theme={theme} variant="header" />
 
                 <button
                   onClick={() => setShowShareModal(true)}
