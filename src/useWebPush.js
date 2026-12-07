@@ -366,8 +366,8 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
         const existingKey = subscription.options?.applicationServerKey
           ? arrayBufferToBase64Url(subscription.options.applicationServerKey)
           : '';
-        if (existingKey && existingKey !== publicKey) {
-          await subscription.unsubscribe();
+        if (existingKey !== publicKey) {
+          await subscription.unsubscribe().catch(() => {});
           subscription = null;
         }
       }

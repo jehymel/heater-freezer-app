@@ -49,21 +49,100 @@ function cleanEnv(val) {
     .trim();
 }
 
+function normalizeVapidSubject(raw) {
+  const cleaned = cleanEnv(raw).replace(/[<>]/g, '').replace(/\s+/g, '');
+  if (!cleaned) {
+    return { subject: 'mailto:clubhouse@heaterfreezer.golf', source: 'fallback' };
+  }
+  if (/^mailto:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/i.test(cleaned)) {
+    return { subject: `mailto:${cleaned.slice(7)}`, source: 'env-mailto' };
+  }
+  if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(cleaned)) {
+    return { subject: `mailto:${cleaned}`, source: 'env-email-normalized' };
+  }
+  if (/^https:\/\/[^\s/$.?#].[^\s]*$/i.test(cleaned) && !cleaned.includes('localhost')) {
+    try {
+      const parsed = new URL(cleaned);
+      return { subject: parsed.origin, source: 'env-https' };
+    } catch {
+      // fall through
+    }
+  }
+  return { subject: 'mailto:clubhouse@heaterfreezer.golf', source: 'fallback-invalid-env' };
+}
+
+function deriveVapidPublicKey(privateKeyBase64Url) {
+  const privBuf = Buffer.from(privateKeyBase64Url, 'base64url');
+  if (privBuf.length !== 32) return '';
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.setPrivateKey(privBuf);
+  let pub = ecdh.getPublicKey();
+  if (pub.length < 65) {
+    pub = Buffer.concat([Buffer.alloc(65 - pub.length), pub]);
+  }
+  return pub.toString('base64url');
+}
+
+function selfVerifyVapidJwt(subject, publicKey, privateKey) {
+  try {
+    const headers = webpush.getVapidHeaders(
+      'https://web.push.apple.com',
+      subject,
+      publicKey,
+      privateKey,
+      'aes128gcm'
+    );
+    const token = headers.Authorization?.match(/t=([^,]+)/)?.[1];
+    if (!token) return false;
+    const [h, p, s] = token.split('.');
+    const pubBuf = Buffer.from(publicKey, 'base64url');
+    const pubKeyObj = crypto.createPublicKey({
+      key: {
+        kty: 'EC',
+        crv: 'P-256',
+        x: pubBuf.subarray(1, 33).toString('base64url'),
+        y: pubBuf.subarray(33, 65).toString('base64url'),
+      },
+      format: 'jwk',
+    });
+    return crypto.verify(
+      'sha256',
+      Buffer.from(`${h}.${p}`),
+      { key: pubKeyObj, dsaEncoding: 'ieee-p1363' },
+      Buffer.from(s, 'base64url')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function initVapid() {
   if (vapidState) return vapidState;
 
-  const envPub = cleanEnv(process.env.VAPID_PUBLIC_KEY);
-  const envPriv = cleanEnv(process.env.VAPID_PRIVATE_KEY);
-  const envSubject = cleanEnv(process.env.VAPID_SUBJECT) || 'mailto:clubhouse@heaterfreezer.golf';
-  const subject =
-    envSubject.startsWith('mailto:') || envSubject.startsWith('https://')
-      ? envSubject
-      : 'mailto:clubhouse@heaterfreezer.golf';
+  const envPub = cleanEnv(process.env.VAPID_PUBLIC_KEY).replace(/=+$/g, '');
+  const envPriv = cleanEnv(process.env.VAPID_PRIVATE_KEY).replace(/=+$/g, '');
+  const { subject, source: subjectSource } = normalizeVapidSubject(process.env.VAPID_SUBJECT);
 
   if (envPub && envPriv) {
     try {
-      webpush.setVapidDetails(subject, envPub, envPriv);
-      vapidState = { publicKey: envPub, isEphemeral: false, configured: true };
+      const derivedPub = deriveVapidPublicKey(envPriv);
+      const keyPairValid = Boolean(derivedPub && derivedPub === envPub);
+      if (!keyPairValid) {
+        console.error(
+          'VAPID_PUBLIC_KEY does not match VAPID_PRIVATE_KEY. Using the public key derived from VAPID_PRIVATE_KEY so Apple/Google JWT signatures verify cleanly.'
+        );
+      }
+      const effectivePub = keyPairValid ? envPub : derivedPub || envPub;
+      const jwtVerified = selfVerifyVapidJwt(subject, effectivePub, envPriv);
+      webpush.setVapidDetails(subject, effectivePub, envPriv);
+      vapidState = {
+        publicKey: effectivePub,
+        isEphemeral: false,
+        configured: true,
+        keyPairValid,
+        jwtVerified,
+        subjectSource,
+      };
       return vapidState;
     } catch (err) {
       console.error('Invalid VAPID env keys; falling back to ephemeral session keys:', err.message);
@@ -72,7 +151,14 @@ function initVapid() {
 
   const ephemeral = webpush.generateVAPIDKeys();
   webpush.setVapidDetails(subject, ephemeral.publicKey, ephemeral.privateKey);
-  vapidState = { publicKey: ephemeral.publicKey, isEphemeral: true, configured: true };
+  vapidState = {
+    publicKey: ephemeral.publicKey,
+    isEphemeral: true,
+    configured: true,
+    keyPairValid: true,
+    jwtVerified: true,
+    subjectSource,
+  };
   console.info(
     'Web Push initialized with ephemeral session VAPID keys. Configure VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in environment secrets for persistent subscriptions across restarts.'
   );
