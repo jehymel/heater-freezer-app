@@ -149,22 +149,50 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const currentEndpointRef = useRef('');
+  const publicKeyRef = useRef('');
+  const swRegRef = useRef(null);
+
+  const serializeSubscription = (subscription) => {
+    const jsonSub = typeof subscription.toJSON === 'function' ? subscription.toJSON() : {};
+    const p256dh =
+      jsonSub?.keys?.p256dh ||
+      (typeof subscription.getKey === 'function'
+        ? arrayBufferToBase64Url(subscription.getKey('p256dh'))
+        : '');
+    const authKey =
+      jsonSub?.keys?.auth ||
+      (typeof subscription.getKey === 'function'
+        ? arrayBufferToBase64Url(subscription.getKey('auth'))
+        : '');
+    return {
+      endpoint: jsonSub?.endpoint || subscription.endpoint || '',
+      keys: {
+        p256dh,
+        auth: authKey,
+      },
+    };
+  };
 
   const syncSubscriptionWithServer = useCallback(
     async (subscription, nextPrefs) => {
-      if (!subscription || !eventId) return false;
-      const jsonSub = subscription.toJSON();
-      const { res } = await authedPushFetch('/api/push/subscribe', {
-        subscription: {
-          endpoint: jsonSub.endpoint,
-          keys: jsonSub.keys,
-        },
+      if (!subscription || !eventId) {
+        return { ok: false, error: 'Missing active event or push subscription.' };
+      }
+      const subPayload = serializeSubscription(subscription);
+      const { res, data } = await authedPushFetch('/api/push/subscribe', {
+        subscription: subPayload,
         eventId,
         playerId: playerId || '',
         playerName: playerName || '',
         prefs: nextPrefs,
       });
-      return Boolean(res && res.ok);
+      if (!res || !res.ok) {
+        return {
+          ok: false,
+          error: data?.error || (res ? `Server rejected subscription (${res.status}).` : 'Sign-in not ready yet.'),
+        };
+      }
+      return { ok: true };
     },
     [eventId, playerId, playerName]
   );
@@ -196,12 +224,25 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
 
     async function inspectExistingSubscription() {
       try {
-        const reg = await navigator.serviceWorker.ready;
+        // Preload VAPID public key & SW registration so iOS tap gesture stays intact when subscribing
+        const [config, reg] = await Promise.all([
+          fetchPushConfig().catch(() => null),
+          navigator.serviceWorker.ready.catch(() => null),
+        ]);
+        if (cancelled) return;
+
+        if (config?.publicKey) {
+          publicKeyRef.current = config.publicKey;
+        }
+        if (reg) {
+          swRegRef.current = reg;
+        }
+        if (!reg?.pushManager) return;
+
         let existing = await reg.pushManager.getSubscription();
         if (cancelled) return;
 
         if (existing) {
-          const config = await fetchPushConfig().catch(() => null);
           const existingServerKey = existing.options?.applicationServerKey
             ? arrayBufferToBase64Url(existing.options.applicationServerKey)
             : '';
@@ -263,8 +304,12 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
 
     setIsBusy(true);
     try {
-      const nextPermission = await Notification.requestPermission();
-      setPermission(nextPermission);
+      // Request permission immediately inside the user's tap gesture (required on iOS Safari)
+      let nextPermission = Notification.permission;
+      if (nextPermission !== 'granted') {
+        nextPermission = await Notification.requestPermission();
+        setPermission(nextPermission);
+      }
       if (nextPermission !== 'granted') {
         setErrorMessage(
           nextPermission === 'denied'
@@ -274,19 +319,47 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
         return false;
       }
 
-      const config = await fetchPushConfig(true);
-      if (!config?.publicKey) {
+      // Prefer preloaded VAPID key & SW registration to avoid breaking iOS WebKit user activation
+      let publicKey = publicKeyRef.current;
+      if (!publicKey) {
+        const config = await fetchPushConfig(true);
+        publicKey = config?.publicKey || '';
+        publicKeyRef.current = publicKey;
+      }
+      if (!publicKey) {
         setErrorMessage('Push notifications are temporarily unavailable.');
         return false;
       }
 
-      const reg = await navigator.serviceWorker.ready;
+      let reg = swRegRef.current;
+      if (!reg || !reg.active) {
+        const existingReg = await navigator.serviceWorker.getRegistration();
+        reg = existingReg?.active ? existingReg : null;
+      }
+      if (!reg) {
+        reg = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((_, reject) =>
+            setTimeout(
+              () => reject(new Error('Service worker is still starting. Close and reopen the Home Screen app, then try again.')),
+              6000
+            )
+          ),
+        ]);
+      }
+      swRegRef.current = reg;
+
+      if (!reg?.pushManager) {
+        setErrorMessage('Push Manager is unavailable. Reopen Heater Golf from your Home Screen and try again.');
+        return false;
+      }
+
       let subscription = await reg.pushManager.getSubscription();
       if (subscription) {
         const existingKey = subscription.options?.applicationServerKey
           ? arrayBufferToBase64Url(subscription.options.applicationServerKey)
           : '';
-        if (existingKey && existingKey !== config.publicKey) {
+        if (existingKey && existingKey !== publicKey) {
           await subscription.unsubscribe();
           subscription = null;
         }
@@ -295,13 +368,13 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
       if (!subscription) {
         subscription = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(config.publicKey),
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
         });
       }
 
       const saved = await syncSubscriptionWithServer(subscription, prefs);
-      if (!saved) {
-        setErrorMessage('Could not register this device for alerts. Try again in a moment.');
+      if (!saved.ok) {
+        setErrorMessage(saved.error || 'Could not register this device for alerts. Try again in a moment.');
         return false;
       }
 
@@ -311,7 +384,8 @@ export function useWebPush({ eventId, playerId = '', playerName = '' } = {}) {
       return true;
     } catch (err) {
       console.error('Enable push error:', err);
-      setErrorMessage('Could not enable lock-screen alerts on this device.');
+      const errDetail = err?.message ? ` (${err.name ? `${err.name}: ` : ''}${err.message})` : '';
+      setErrorMessage(`Could not enable lock-screen alerts on this device${errDetail}`);
       return false;
     } finally {
       setIsBusy(false);

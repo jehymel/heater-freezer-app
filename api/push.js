@@ -37,7 +37,7 @@ const ALLOWED_PUSH_HOST_SUFFIXES = [
   '.push.opera.com',
 ];
 
-const BASE64URL_RE = /^[A-Za-z0-9_-]+={0,2}$/;
+const BASE64_KEY_RE = /^[A-Za-z0-9+/_-]+={0,2}$/;
 const SAFE_PATH_RE = /^\/[A-Za-z0-9/_?=&%#.-]*$/;
 const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -115,8 +115,8 @@ export function validatePushSubscription(sub) {
     p256dh.length > 200 ||
     auth.length < 16 ||
     auth.length > 64 ||
-    !BASE64URL_RE.test(p256dh) ||
-    !BASE64URL_RE.test(auth)
+    !BASE64_KEY_RE.test(p256dh) ||
+    !BASE64_KEY_RE.test(auth)
   ) {
     return { ok: false, error: 'Invalid push encryption keys' };
   }
