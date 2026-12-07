@@ -211,12 +211,12 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
       row1,
       cardW,
       cardH,
-      '01. Pick Yourself & Save to Phone',
+      '01. Pick Yourself & Confirm GHIN',
       [
-        'Tap Choose Profile once to lock onto your foursome, enter',
-        'scores, and post photos or chirps in Trash Talk.',
+        'Tap Choose Profile to lock onto your foursome, confirm or',
+        'update your GHIN Index pre-trip, and post in Trash Talk.',
       ],
-      'Profile Setup'
+      'Profile & GHIN'
     );
 
     // Top prompt bar

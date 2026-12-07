@@ -11,6 +11,7 @@ import {
   deleteDoc,
   onSnapshot,
   writeBatch,
+  runTransaction,
   query,
   where,
   getDocs
@@ -51,6 +52,14 @@ import AppModals from './AppModals';
 import SpectatorMessageBoard from './SpectatorMessageBoard';
 import TrashTalkBoard from './TrashTalkBoard';
 import RoundAwards from './RoundAwards';
+import {
+  applyApproveAllCheckInsToRoster,
+  applyApproveCheckInToRoster,
+  applyPlayerCheckInToRoster,
+  applyRejectCheckInToRoster,
+  formatHandicapIndex,
+  sanitizeGhinNumber
+} from './handicapCheckInUtils';
 import {
   ROUND_FORMATS as MATCH_FORMATS,
   calculateCourseHandicap,
@@ -858,11 +867,20 @@ export default function App() {
     if (!activeEvent) return;
     const nextMap = { ...(userPrefs.playingAsByEvent || {}), [activeEvent.id]: playerId };
     saveUserPrefs({ playingAsByEvent: nextMap });
-    setShowPlayingAsModal(false);
     const chosen = (activeEvent.roster || []).find((p) => p.playerId === playerId);
+    const shouldPromptCheckIn = Boolean(
+      chosen && activeEvent.handicapCheckInOpen && chosen.checkInStatus !== 'verified'
+    );
+    if (!shouldPromptCheckIn) {
+      setShowPlayingAsModal(false);
+    }
     if (chosen) {
       setScorecardFilter('myGroup');
-      showToast(`Playing as ${chosen.name}`);
+      showToast(
+        shouldPromptCheckIn
+          ? `Playing as ${chosen.name} — confirm your GHIN Index below`
+          : `Playing as ${chosen.name}`
+      );
     } else {
       setScorecardFilter('all');
       showToast('Viewing as Spectator (All Players)');
@@ -1430,7 +1448,16 @@ export default function App() {
       teams = (cloneSource.teams || []).map((t) => ({ ...t }));
       roster = (cloneSource.roster || []).map((rp) => {
         const master = masterPlayers.find((mp) => mp.id === rp.playerId);
-        return { ...rp, handicap: master ? master.defaultHandicap : rp.handicap };
+        return {
+          ...rp,
+          handicap: master ? master.defaultHandicap : rp.handicap,
+          ghinNumber: master?.ghinNumber || rp.ghinNumber || '',
+          checkInStatus: null,
+          pendingHandicap: null,
+          pendingGhinNumber: null,
+          handicapVerifiedAt: null,
+          checkInSubmittedAt: null
+        };
       });
     } else {
       if (createEventForm.teamMode === 'teams') {
@@ -1450,6 +1477,7 @@ export default function App() {
         playerId: mp.id,
         name: mp.name,
         handicap: mp.defaultHandicap,
+        ghinNumber: mp.ghinNumber || '',
         teamId: teams.length ? teams[idx % teams.length].id : '',
         group: Math.floor(idx / 4) + 1
       }));
@@ -1480,6 +1508,7 @@ export default function App() {
       teamMode: createEventForm.teamMode,
       teamScoringMode: 'match_points',
       useCourseHandicap: true,
+      handicapCheckInOpen: false,
       teams,
       roster,
       rounds,
@@ -1585,6 +1614,7 @@ export default function App() {
             playerId: masterPlayer.id,
             name: masterPlayer.name,
             handicap: masterPlayer.defaultHandicap,
+            ghinNumber: masterPlayer.ghinNumber || '',
             teamId: activeEvent.teamMode === 'teams' && activeEvent.teams?.[0] ? activeEvent.teams[0].id : '',
             group: Math.floor((activeEvent.roster?.length || 0) / 4) + 1
           }
@@ -1594,10 +1624,205 @@ export default function App() {
 
   const handleUpdateRosterPlayer = async (playerId, fields) => {
     if (!activeEvent) return;
-    const nextRoster = (activeEvent.roster || []).map((rp) =>
-      rp.playerId === playerId ? { ...rp, ...fields } : rp
-    );
+    const nextRoster = (activeEvent.roster || []).map((rp) => {
+      if (rp.playerId !== playerId) return rp;
+      const merged = { ...rp, ...fields };
+      if (fields.handicap !== undefined) {
+        merged.pendingHandicap = null;
+        merged.pendingGhinNumber = null;
+        if (rp.checkInStatus === 'pending') {
+          merged.checkInStatus = 'verified';
+          merged.handicapVerifiedAt = Date.now();
+        }
+      }
+      return merged;
+    });
     await updateActiveEventDoc({ roster: nextRoster });
+  };
+
+  const handleToggleHandicapCheckIn = async (isOpen) => {
+    if (!activeEvent) return;
+    await updateActiveEventDoc({ handicapCheckInOpen: Boolean(isOpen) });
+    showToast(
+      isOpen
+        ? 'Pre-trip GHIN check-in opened for players'
+        : 'Handicap check-in locked — roster indexes are set'
+    );
+  };
+
+  const handlePlayerHandicapCheckIn = async ({ playerId, mode = 'confirm', proposedHandicap, ghinNumber }) => {
+    if (!user || !activeEvent || !playerId) {
+      return { ok: false, error: 'Select your player profile first.' };
+    }
+    if (!activeEvent.handicapCheckInOpen) {
+      showToast('Handicap check-in is locked by the commissioner', 'error');
+      return { ok: false, error: 'Handicap check-in is locked by the commissioner.' };
+    }
+
+    const eventRef = publicDoc('golf_events', activeEvent.id);
+    try {
+      const txResult = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(eventRef);
+        if (!snap.exists()) {
+          throw new Error('EVENT_NOT_FOUND');
+        }
+        const evData = snap.data();
+        if (!evData.handicapCheckInOpen) {
+          throw new Error('CHECKIN_LOCKED');
+        }
+        const applied = applyPlayerCheckInToRoster(evData.roster || [], {
+          playerId,
+          mode,
+          proposedHandicap,
+          ghinNumber,
+          now: Date.now()
+        });
+        if (applied.error) {
+          throw new Error(`VALIDATION:${applied.error}`);
+        }
+        tx.update(eventRef, {
+          roster: applied.nextRoster,
+          updatedAt: Date.now()
+        });
+        return applied;
+      });
+
+      if (txResult.status === 'verified' && txResult.updatedEntry) {
+        const master = masterPlayers.find((mp) => mp.id === playerId);
+        const cleanGhin = sanitizeGhinNumber(txResult.updatedEntry.ghinNumber);
+        if (master && (master.ghinNumber || '') !== cleanGhin) {
+          updateDoc(publicDoc('golf_players', playerId), { ghinNumber: cleanGhin }).catch((err) => {
+            console.warn('Could not sync GHIN # to master roster:', err);
+          });
+        }
+        showToast(
+          `Handicap Index ${formatHandicapIndex(txResult.updatedEntry.handicap)} confirmed!`
+        );
+      } else if (txResult.status === 'pending' && txResult.updatedEntry) {
+        showToast(
+          `Update to ${formatHandicapIndex(txResult.updatedEntry.pendingHandicap)} sent for Commissioner approval`
+        );
+      }
+
+      return { ok: true, status: txResult.status };
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (msg === 'CHECKIN_LOCKED') {
+        showToast('Handicap check-in was just locked by the commissioner', 'error');
+        return { ok: false, error: 'Handicap check-in is locked.' };
+      }
+      if (msg.startsWith('VALIDATION:')) {
+        const clean = msg.slice('VALIDATION:'.length);
+        showToast(clean, 'error');
+        return { ok: false, error: clean };
+      }
+      console.error('Player handicap check-in error:', err);
+      showToast('Could not save check-in. Please try again.', 'error');
+      return { ok: false, error: 'Could not save check-in. Please try again.' };
+    }
+  };
+
+  const handleApproveHandicapCheckIn = async (playerId) => {
+    if (!user || !activeEvent || !playerId) return;
+    const eventRef = publicDoc('golf_events', activeEvent.id);
+    try {
+      const approvedEntry = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(eventRef);
+        if (!snap.exists()) return null;
+        const evData = snap.data();
+        const { nextRoster, approvedEntry: approved } = applyApproveCheckInToRoster(
+          evData.roster || [],
+          playerId,
+          Date.now()
+        );
+        if (!approved) return null;
+        tx.update(eventRef, { roster: nextRoster, updatedAt: Date.now() });
+        return approved;
+      });
+
+      if (!approvedEntry) return;
+
+      const master = masterPlayers.find((mp) => mp.id === playerId);
+      if (master) {
+        await updateDoc(publicDoc('golf_players', playerId), {
+          defaultHandicap: approvedEntry.handicap,
+          ghinNumber: approvedEntry.ghinNumber || ''
+        }).catch((err) => console.warn('Master player sync warning:', err));
+      }
+      showToast(
+        `Approved ${approvedEntry.name} (${formatHandicapIndex(approvedEntry.handicap)})`
+      );
+    } catch (err) {
+      console.error('Approve handicap check-in error:', err);
+      showToast('Failed to approve handicap update', 'error');
+    }
+  };
+
+  const handleRejectHandicapCheckIn = async (playerId) => {
+    if (!user || !activeEvent || !playerId) return;
+    const eventRef = publicDoc('golf_events', activeEvent.id);
+    try {
+      const rejectedEntry = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(eventRef);
+        if (!snap.exists()) return null;
+        const evData = snap.data();
+        const { nextRoster, rejectedEntry: rejected } = applyRejectCheckInToRoster(
+          evData.roster || [],
+          playerId
+        );
+        if (!rejected) return null;
+        tx.update(eventRef, { roster: nextRoster, updatedAt: Date.now() });
+        return rejected;
+      });
+
+      if (rejectedEntry) {
+        showToast(`Declined pending update for ${rejectedEntry.name}`);
+      }
+    } catch (err) {
+      console.error('Reject handicap check-in error:', err);
+      showToast('Failed to decline handicap update', 'error');
+    }
+  };
+
+  const handleApproveAllHandicapCheckIns = async () => {
+    if (!user || !activeEvent) return;
+    const eventRef = publicDoc('golf_events', activeEvent.id);
+    try {
+      const approvedEntries = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(eventRef);
+        if (!snap.exists()) return [];
+        const evData = snap.data();
+        const { nextRoster, approvedEntries: approved } = applyApproveAllCheckInsToRoster(
+          evData.roster || [],
+          Date.now()
+        );
+        if (approved.length === 0) return [];
+        tx.update(eventRef, { roster: nextRoster, updatedAt: Date.now() });
+        return approved;
+      });
+
+      if (approvedEntries.length === 0) return;
+
+      const masterIdSet = new Set(masterPlayers.map((mp) => mp.id));
+      const toSync = approvedEntries.filter((e) => masterIdSet.has(e.playerId));
+      if (toSync.length > 0) {
+        const batch = writeBatch(db);
+        toSync.forEach((entry) => {
+          batch.update(publicDoc('golf_players', entry.playerId), {
+            defaultHandicap: entry.handicap,
+            ghinNumber: entry.ghinNumber || ''
+          });
+        });
+        await batch.commit().catch((err) => console.warn('Master batch sync warning:', err));
+      }
+
+      showToast(
+        `Approved ${approvedEntries.length} handicap update${approvedEntries.length === 1 ? '' : 's'}`
+      );
+    } catch (err) {
+      console.error('Approve all handicap check-ins error:', err);
+      showToast('Failed to approve pending updates', 'error');
+    }
   };
 
   const handleAddTeamToEvent = async () => {
@@ -2995,6 +3220,47 @@ export default function App() {
         </div>
       )}
 
+      {/* PRE-TRIP GHIN HANDICAP CHECK-IN BANNER */}
+      {!isSpectator &&
+        activeEvent.handicapCheckInOpen &&
+        activeTab !== 'setup' &&
+        (!playingAsPlayer || playingAsPlayer.checkInStatus !== 'verified') && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-950 px-3 py-2 text-xs">
+            <div className="max-w-4xl mx-auto flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <UserCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                {!playingAsPlayer ? (
+                  <span className="truncate sm:whitespace-normal">
+                    <strong>Pre-Trip GHIN Check-In Open:</strong> Pick your name to confirm or update your Handicap Index.
+                  </span>
+                ) : playingAsPlayer.checkInStatus === 'pending' ? (
+                  <span className="truncate sm:whitespace-normal">
+                    <strong>GHIN Update Pending:</strong>{' '}
+                    {formatHandicapIndex(playingAsPlayer.handicap)} →{' '}
+                    {formatHandicapIndex(playingAsPlayer.pendingHandicap)} awaiting Commissioner approval.
+                  </span>
+                ) : (
+                  <span className="truncate sm:whitespace-normal">
+                    <strong>GHIN Check-In Open:</strong> Confirm your Index (
+                    {formatHandicapIndex(playingAsPlayer.handicap)}) before tee-off.
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPlayingAsModal(true)}
+                className="shrink-0 px-3 py-1 rounded-lg bg-amber-900 text-white font-bold text-[11px] hover:bg-amber-950 transition-colors"
+              >
+                {!playingAsPlayer
+                  ? 'Choose Profile'
+                  : playingAsPlayer.checkInStatus === 'pending'
+                  ? 'View'
+                  : 'Check In'}
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* MAIN CONTENT */}
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4">
 
@@ -3355,6 +3621,10 @@ export default function App() {
             handleApplyTeamPreset={handleApplyTeamPreset}
             handleTogglePlayerInEvent={handleTogglePlayerInEvent}
             handleUpdateRosterPlayer={handleUpdateRosterPlayer}
+            handleToggleHandicapCheckIn={handleToggleHandicapCheckIn}
+            handleApproveHandicapCheckIn={handleApproveHandicapCheckIn}
+            handleRejectHandicapCheckIn={handleRejectHandicapCheckIn}
+            handleApproveAllHandicapCheckIns={handleApproveAllHandicapCheckIns}
             newMasterPlayerName={newMasterPlayerName}
             setNewMasterPlayerName={setNewMasterPlayerName}
             newMasterPlayerNick={newMasterPlayerNick}
@@ -3418,6 +3688,7 @@ export default function App() {
         showPlayingAsModal={showPlayingAsModal}
         setShowPlayingAsModal={setShowPlayingAsModal}
         handleSelectPlayingAs={handleSelectPlayingAs}
+        handlePlayerHandicapCheckIn={handlePlayerHandicapCheckIn}
         showEventSwitcherModal={showEventSwitcherModal}
         setShowEventSwitcherModal={setShowEventSwitcherModal}
         handleSelectEvent={handleSelectEvent}

@@ -10,7 +10,9 @@ import {
   Calendar,
   Camera,
   Check,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Crown,
   Flame,
   Layers,
@@ -18,6 +20,7 @@ import {
   Lock,
   Plus,
   Settings,
+  ShieldCheck,
   Snowflake,
   Sparkles,
   Trash2,
@@ -28,6 +31,11 @@ import {
 } from 'lucide-react';
 import { ROUND_FORMATS as MATCH_FORMATS } from './formats';
 import { TEAM_COLOR_PALETTE } from './seedData';
+import {
+  formatHandicapIndex,
+  sanitizeGhinNumber,
+  summarizeCheckInRoster
+} from './handicapCheckInUtils';
 
 function compressImageToBase64(file, maxDim = 1600, quality = 0.82) {
   return new Promise((resolve, reject) => {
@@ -92,6 +100,10 @@ export default function SetupTab({
   handleApplyTeamPreset,
   handleTogglePlayerInEvent,
   handleUpdateRosterPlayer,
+  handleToggleHandicapCheckIn,
+  handleApproveHandicapCheckIn,
+  handleRejectHandicapCheckIn,
+  handleApproveAllHandicapCheckIns,
   newMasterPlayerName,
   setNewMasterPlayerName,
   newMasterPlayerNick,
@@ -991,69 +1003,217 @@ export default function SetupTab({
           )}
 
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
-            <div>
-              <h2 className="font-bold text-sm text-stone-900">
-                Attending Golfers ({activeEvent.roster.length})
-              </h2>
-              <p className="text-xs text-stone-500">
-                Enter each golfer&apos;s Handicap Index (decimals supported, e.g., 12.4). Course Handicaps adjust automatically per round using each tee box&apos;s Rating &amp; Slope.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-sm text-stone-900">
+                  Attending Golfers ({activeEvent.roster.length})
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Enter each golfer&apos;s Handicap Index (decimals supported, e.g., 12.4). Course Handicaps adjust automatically per round using each tee box&apos;s Rating &amp; Slope.
+                </p>
+              </div>
             </div>
+
+            {/* Pre-Trip GHIN Check-In Control & Approval Summary */}
+            {(() => {
+              const summary = summarizeCheckInRoster(activeEvent.roster || []);
+              const isOpen = Boolean(activeEvent.handicapCheckInOpen);
+              return (
+                <div
+                  className={`rounded-xl border p-3 space-y-2.5 ${
+                    isOpen
+                      ? 'bg-emerald-50/60 border-emerald-200'
+                      : 'bg-stone-50 border-stone-200'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-stone-900">
+                        <ShieldCheck
+                          className={`w-4 h-4 shrink-0 ${
+                            isOpen ? 'text-emerald-700' : 'text-stone-500'
+                          }`}
+                        />
+                        <span>Pre-Trip GHIN Handicap Check-In</span>
+                      </div>
+                      <p className="text-[11px] text-stone-600 mt-0.5">
+                        {isOpen
+                          ? 'Open — players can confirm their Index or submit an update from Choose Profile.'
+                          : 'Locked — open check-in before Round 1 so players can verify their GHIN Index.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleHandicapCheckIn?.(!isOpen)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shrink-0 ${
+                        isOpen
+                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                          : 'bg-stone-900 text-white hover:bg-stone-800'
+                      }`}
+                    >
+                      {isOpen ? (
+                        <>
+                          <Unlock className="w-3.5 h-3.5" /> Check-In Open (Tap to Lock)
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" /> Open Check-In
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {(isOpen || summary.verifiedCount > 0 || summary.pendingCount > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-200/80 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2 font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                          <CheckCircle2 className="w-3 h-3" /> {summary.verifiedCount} Verified
+                        </span>
+                        {summary.pendingCount > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300">
+                            <Clock className="w-3 h-3" /> {summary.pendingCount} Pending Approval
+                          </span>
+                        )}
+                        <span className="text-stone-500">
+                          {summary.unverifiedCount} Waiting
+                        </span>
+                      </div>
+
+                      {summary.pendingCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleApproveAllHandicapCheckIns?.()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-900 text-white font-bold hover:bg-amber-950 transition-colors"
+                        >
+                          <Check className="w-3.5 h-3.5" /> Approve All ({summary.pendingCount})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden">
               {masterPlayers.map((mp) => {
                 const entry = (activeEvent.roster || []).find((r) => r.playerId === mp.id);
+                const isPending =
+                  entry?.checkInStatus === 'pending' && entry?.pendingHandicap != null;
+                const isVerified = entry?.checkInStatus === 'verified';
+                const displayGhin = entry?.ghinNumber || mp.ghinNumber || '';
                 return (
                   <div
                     key={mp.id}
-                    className={`p-3 flex flex-wrap items-center justify-between gap-2 ${
-                      entry ? 'bg-white' : 'bg-stone-50/70'
+                    className={`p-3 space-y-2 ${
+                      isPending
+                        ? 'bg-amber-50/50'
+                        : entry
+                        ? 'bg-white'
+                        : 'bg-stone-50/70'
                     }`}
                   >
-                    <label className="flex items-center gap-2.5 cursor-pointer min-w-[140px]">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(entry)}
-                        onChange={() => handleTogglePlayerInEvent(mp)}
-                        className={`w-4 h-4 ${theme.primaryAccent}`}
-                      />
-                      <div>
-                        <div className="font-bold text-sm text-stone-900">{mp.name}</div>
-                        <div className="text-[11px] text-stone-400">
-                          Default Index {mp.defaultHandicap}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-2.5 cursor-pointer min-w-[140px]">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(entry)}
+                          onChange={() => handleTogglePlayerInEvent(mp)}
+                          className={`w-4 h-4 ${theme.primaryAccent}`}
+                        />
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-sm text-stone-900">{mp.name}</span>
+                            {entry && isVerified && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold">
+                                <CheckCircle2 className="w-2.5 h-2.5" /> Verified
+                              </span>
+                            )}
+                            {entry && isPending && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-200/80 text-amber-950 text-[10px] font-bold">
+                                <Clock className="w-2.5 h-2.5" /> Pending
+                              </span>
+                            )}
+                            {entry &&
+                              !isVerified &&
+                              !isPending &&
+                              activeEvent.handicapCheckInOpen && (
+                                <span className="text-[10px] font-semibold text-stone-400">
+                                  Not checked in
+                                </span>
+                              )}
+                          </div>
+                          <div className="text-[11px] text-stone-400">
+                            Default Index {mp.defaultHandicap}
+                            {displayGhin ? ` · GHIN #${displayGhin}` : ''}
+                          </div>
                         </div>
-                      </div>
-                    </label>
+                      </label>
 
-                    {entry && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex items-center gap-1 text-xs">
-                          <span className="text-stone-500">Index:</span>
-                          <input
-                            type="number"
-                            step="0.1"
-                            value={entry.handicap}
-                            onChange={(e) =>
-                              handleUpdateRosterPlayer(mp.id, { handicap: Number(e.target.value) })
-                            }
-                            className="w-16 px-2 py-1 border border-stone-300 rounded-lg text-center font-bold"
-                          />
+                      {entry && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex items-center gap-1 text-xs">
+                            <span className="text-stone-500">Index:</span>
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={entry.handicap}
+                              onChange={(e) =>
+                                handleUpdateRosterPlayer(mp.id, { handicap: Number(e.target.value) })
+                              }
+                              className="w-16 px-2 py-1 border border-stone-300 rounded-lg text-center font-bold"
+                            />
+                          </div>
+
+                          {activeEvent.teamMode === 'teams' && (
+                            <select
+                              value={entry.teamId || ''}
+                              onChange={(e) =>
+                                handleUpdateRosterPlayer(mp.id, { teamId: e.target.value })
+                              }
+                              className="px-2 py-1 text-xs border border-stone-300 rounded-lg bg-white"
+                            >
+                              {(activeEvent.teams || []).map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </div>
+                      )}
+                    </div>
 
-                        {activeEvent.teamMode === 'teams' && (
-                          <select
-                            value={entry.teamId || ''}
-                            onChange={(e) =>
-                              handleUpdateRosterPlayer(mp.id, { teamId: e.target.value })
-                            }
-                            className="px-2 py-1 text-xs border border-stone-300 rounded-lg bg-white"
+                    {entry && isPending && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pl-6 pt-1.5 border-t border-amber-200/70 text-xs">
+                        <div className="text-amber-950">
+                          Requested Index:{' '}
+                          <span className="font-extrabold">
+                            {formatHandicapIndex(entry.handicap)} →{' '}
+                            {formatHandicapIndex(entry.pendingHandicap)}
+                          </span>
+                          {entry.pendingGhinNumber && (
+                            <span className="text-stone-600">
+                              {' '}
+                              · GHIN #{entry.pendingGhinNumber}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleApproveHandicapCheckIn?.(mp.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800"
                           >
-                            {(activeEvent.teams || []).map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.name}
-                              </option>
-                            ))}
-                          </select>
-                        )}
+                            <Check className="w-3 h-3" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRejectHandicapCheckIn?.(mp.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-stone-300 text-stone-700 text-[11px] font-bold hover:bg-stone-100"
+                          >
+                            <X className="w-3 h-3" /> Decline
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1114,7 +1274,7 @@ export default function SetupTab({
 
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden">
               {masterPlayers.map((mp) => (
-                <div key={mp.id} className="p-3 flex items-center justify-between gap-2 bg-white">
+                <div key={mp.id} className="p-3 flex flex-wrap items-center justify-between gap-2 bg-white">
                   <div>
                     <div className="font-bold text-sm text-stone-900">
                       {mp.name}{' '}
@@ -1124,9 +1284,28 @@ export default function SetupTab({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-stone-500">Default Index: {mp.defaultHandicap}</div>
+                    <div className="text-xs text-stone-500">
+                      Default Index: {mp.defaultHandicap}
+                      {mp.ghinNumber ? ` · GHIN #${mp.ghinNumber}` : ''}
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={16}
+                      placeholder="GHIN #"
+                      defaultValue={mp.ghinNumber || ''}
+                      key={`ghin_${mp.id}_${mp.ghinNumber || ''}`}
+                      onBlur={(e) => {
+                        const clean = sanitizeGhinNumber(e.target.value);
+                        if (clean !== (mp.ghinNumber || '')) {
+                          handleUpdateMasterPlayer(mp.id, { ghinNumber: clean });
+                        }
+                      }}
+                      className="w-24 px-2 py-1 text-xs font-semibold border border-stone-300 rounded-lg text-center placeholder:text-stone-400"
+                      title="Optional GHIN Number"
+                    />
                     <input
                       type="number"
                       step="0.1"

@@ -174,14 +174,14 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
             <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3.5 break-inside-avoid">
               <div className="space-y-1">
                 <h3 className="font-serif font-extrabold text-base text-stone-900">
-                  01. Pick Yourself &amp; Save to Phone
+                  01. Pick Yourself &amp; Confirm GHIN
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Tap <strong className="text-stone-900">Choose Profile</strong> once to lock onto your foursome, enter scores, and post in Trash Talk.
+                  Tap <strong className="text-stone-900">Choose Profile</strong> to lock onto your foursome, confirm or update your <strong className="text-stone-900">GHIN Index</strong> before tee-off, and post in Trash Talk.
                 </p>
               </div>
 
-              <PhoneMockFrame label="Profile Setup">
+              <PhoneMockFrame label="Profile & GHIN">
                 <div className="flex items-center justify-between bg-[#8B1E24] text-white rounded-lg px-2.5 py-2">
                   <div className="flex items-center gap-2">
                     <img
@@ -199,10 +199,10 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
                   <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#8B1E24]/8 border border-[#8B1E24]/30">
                     <div>
                       <div className="text-xs font-extrabold text-stone-900">Mike Reynolds</div>
-                      <div className="text-[10px] text-stone-500">Heaters · HCP 10.4</div>
+                      <div className="text-[10px] text-stone-500">Heaters · GHIN 10.4 · Verified</div>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#8B1E24]">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Selected
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Checked In
                     </span>
                   </div>
                   <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-stone-200">

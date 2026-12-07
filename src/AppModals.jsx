@@ -2,12 +2,248 @@
 // All overlay modals: Playing As, Event Switcher, Share/Join (with Family Spectator Link),
 // Create Event, Commissioner PIN, and Player Scorecard.
 
-import React from 'react';
-import { BookOpen, CheckCircle2, Copy, Eye, Lock, Share2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BookOpen, CheckCircle2, Clock, Copy, Eye, Lock, Share2, ShieldCheck, X } from 'lucide-react';
 import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 import MyGolfCard from './MyGolfCard';
 import PlayerGuideModal from './PlayerGuideModal';
+import {
+  formatHandicapIndex,
+  parseHandicapIndex,
+  sanitizeGhinNumber
+} from './handicapCheckInUtils';
+
+function HandicapCheckInCard({
+  theme,
+  playingAsPlayer,
+  masterPlayer,
+  onSubmitCheckIn
+}) {
+  const currentHcp = parseHandicapIndex(playingAsPlayer?.handicap) ?? 0;
+  const savedGhin =
+    playingAsPlayer?.pendingGhinNumber ??
+    playingAsPlayer?.ghinNumber ??
+    masterPlayer?.ghinNumber ??
+    '';
+  const initialIndex =
+    playingAsPlayer?.checkInStatus === 'pending' && playingAsPlayer?.pendingHandicap != null
+      ? String(playingAsPlayer.pendingHandicap)
+      : String(currentHcp);
+
+  const [indexInput, setIndexInput] = useState(initialIndex);
+  const [ghinInput, setGhinInput] = useState(savedGhin);
+  const [editingVerified, setEditingVerified] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    const nextIdx =
+      playingAsPlayer?.checkInStatus === 'pending' && playingAsPlayer?.pendingHandicap != null
+        ? String(playingAsPlayer.pendingHandicap)
+        : String(parseHandicapIndex(playingAsPlayer?.handicap) ?? 0);
+    const nextGhin =
+      playingAsPlayer?.pendingGhinNumber ??
+      playingAsPlayer?.ghinNumber ??
+      masterPlayer?.ghinNumber ??
+      '';
+    setIndexInput(nextIdx);
+    setGhinInput(nextGhin);
+    setEditingVerified(false);
+    setErrorMsg('');
+  }, [
+    playingAsPlayer?.playerId,
+    playingAsPlayer?.handicap,
+    playingAsPlayer?.pendingHandicap,
+    playingAsPlayer?.ghinNumber,
+    playingAsPlayer?.pendingGhinNumber,
+    playingAsPlayer?.checkInStatus,
+    masterPlayer?.ghinNumber
+  ]);
+
+  if (!playingAsPlayer || !onSubmitCheckIn) return null;
+
+  const status = playingAsPlayer.checkInStatus;
+  const parsedInput = parseHandicapIndex(indexInput);
+  const isUnchanged = parsedInput !== null && Math.abs(parsedInput - currentHcp) < 0.001;
+  const cleanGhin = sanitizeGhinNumber(ghinInput);
+
+  const handleConfirm = async () => {
+    setErrorMsg('');
+    setSubmitting(true);
+    const res = await onSubmitCheckIn({
+      playerId: playingAsPlayer.playerId,
+      mode: 'confirm',
+      ghinNumber: cleanGhin
+    });
+    setSubmitting(false);
+    if (res?.ok) {
+      setEditingVerified(false);
+    } else if (res?.error) {
+      setErrorMsg(res.error);
+    }
+  };
+
+  const handleSubmitUpdate = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (parsedInput === null) {
+      setErrorMsg('Enter a valid Handicap Index between -10.0 and 54.0.');
+      return;
+    }
+    setSubmitting(true);
+    const res = await onSubmitCheckIn({
+      playerId: playingAsPlayer.playerId,
+      mode: isUnchanged ? 'confirm' : 'update',
+      proposedHandicap: parsedInput,
+      ghinNumber: cleanGhin
+    });
+    setSubmitting(false);
+    if (res?.ok) {
+      setEditingVerified(false);
+    } else if (res?.error) {
+      setErrorMsg(res.error);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-stone-900">
+            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>Pre-Trip GHIN Check-In</span>
+          </div>
+          <p className="text-[11px] text-stone-600 mt-0.5 leading-snug">
+            Confirm your current GHIN Handicap Index or submit an update for Commissioner approval.
+          </p>
+        </div>
+
+        {status === 'verified' ? (
+          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200 text-[10px] font-bold">
+            <CheckCircle2 className="w-3 h-3" /> Verified
+          </span>
+        ) : status === 'pending' ? (
+          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-950 border border-amber-300 text-[10px] font-bold">
+            <Clock className="w-3 h-3" /> Pending
+          </span>
+        ) : (
+          <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-white text-amber-900 border border-amber-300 text-[10px] font-bold">
+            Check In
+          </span>
+        )}
+      </div>
+
+      {status === 'verified' && !editingVerified ? (
+        <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-emerald-200 px-3 py-2.5">
+          <div className="text-xs text-stone-700">
+            <span className="font-bold text-emerald-900">
+              Index {formatHandicapIndex(currentHcp)}
+            </span>{' '}
+            confirmed
+            {playingAsPlayer.ghinNumber && (
+              <span className="text-stone-500"> · GHIN #{playingAsPlayer.ghinNumber}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditingVerified(true)}
+            className="text-[11px] font-bold text-stone-600 hover:text-stone-900 underline shrink-0"
+          >
+            Update
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmitUpdate} className="space-y-2.5">
+          {status === 'pending' && playingAsPlayer.pendingHandicap != null && (
+            <div className="text-[11px] bg-white border border-amber-300 rounded-xl px-3 py-2 text-amber-950">
+              Update queued:{' '}
+              <strong>
+                {formatHandicapIndex(currentHcp)} → {formatHandicapIndex(playingAsPlayer.pendingHandicap)}
+              </strong>
+              . Live handicaps stay unchanged until approved.
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[10px] font-bold text-stone-600 uppercase tracking-wide mb-1">
+                GHIN Index
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                min="-10"
+                max="54"
+                value={indexInput}
+                onChange={(e) => setIndexInput(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-extrabold text-stone-900 text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
+                placeholder="12.4"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-stone-600 uppercase tracking-wide mb-1">
+                GHIN # <span className="font-normal normal-case text-stone-400">(optional)</span>
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={16}
+                value={ghinInput}
+                onChange={(e) => setGhinInput(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold text-stone-900 text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
+                placeholder="e.g. 2849103"
+              />
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="text-[11px] font-semibold text-red-700">{errorMsg}</div>
+          )}
+
+          <div className="flex items-center gap-2">
+            {isUnchanged ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleConfirm}
+                className={`flex-1 py-2.5 px-3 rounded-xl ${theme.headerBg} text-white text-xs font-bold hover:opacity-95 disabled:opacity-50 transition-opacity`}
+              >
+                {submitting
+                  ? 'Saving…'
+                  : `Confirm Index (${formatHandicapIndex(currentHcp)}) — No Change`}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="submit"
+                  disabled={submitting || parsedInput === null}
+                  className="flex-1 py-2.5 px-3 rounded-xl bg-amber-900 text-white text-xs font-bold hover:bg-amber-950 disabled:opacity-50 transition-colors"
+                >
+                  {submitting
+                    ? 'Submitting…'
+                    : `Submit Update (${formatHandicapIndex(currentHcp)} → ${formatHandicapIndex(parsedInput)})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setIndexInput(String(currentHcp));
+                    setErrorMsg('');
+                  }}
+                  className="px-3 py-2.5 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-600 hover:bg-stone-50"
+                >
+                  Reset
+                </button>
+              </>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
 
 export default function AppModals({
   theme,
@@ -24,6 +260,7 @@ export default function AppModals({
   showPlayingAsModal,
   setShowPlayingAsModal,
   handleSelectPlayingAs,
+  handlePlayerHandicapCheckIn,
   showEventSwitcherModal,
   setShowEventSwitcherModal,
   handleSelectEvent,
@@ -53,6 +290,10 @@ export default function AppModals({
   showPlayerGuideModal = false,
   setShowPlayerGuideModal
 }) {
+  const playingAsMaster = playingAsPlayer
+    ? masterPlayers.find((mp) => mp.id === playingAsPlayer.playerId)
+    : null;
+
   return (
     <>
       {showPlayingAsModal && (
@@ -76,6 +317,15 @@ export default function AppModals({
               </button>
             </div>
             <div className="p-4 overflow-y-auto space-y-3">
+              {playingAsPlayer && activeEvent.handicapCheckInOpen && (
+                <HandicapCheckInCard
+                  theme={theme}
+                  playingAsPlayer={playingAsPlayer}
+                  masterPlayer={playingAsMaster}
+                  onSubmitCheckIn={handlePlayerHandicapCheckIn}
+                />
+              )}
+
               {playingAsPlayer && (
                 <MyGolfCard
                   theme={theme}
@@ -92,34 +342,42 @@ export default function AppModals({
               )}
 
               <div className="space-y-2">
-              {activeEvent.roster.map((rp) => {
-                const selected = playingAsPlayer?.playerId === rp.playerId;
-                return (
-                  <button
-                    key={rp.playerId}
-                    onClick={() => handleSelectPlayingAs(rp.playerId)}
-                    className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between transition-all ${
-                      selected
-                        ? `${theme.selectedOption} font-bold`
-                        : 'border-stone-200 hover:bg-stone-50'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-sm font-bold text-stone-900">{rp.name}</div>
-                      <div className="text-xs text-stone-500">
-                        HCP {rp.handicap}
+                {activeEvent.roster.map((rp) => {
+                  const selected = playingAsPlayer?.playerId === rp.playerId;
+                  return (
+                    <button
+                      key={rp.playerId}
+                      onClick={() => handleSelectPlayingAs(rp.playerId)}
+                      className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+                        selected
+                          ? `${theme.selectedOption} font-bold`
+                          : 'border-stone-200 hover:bg-stone-50'
+                      }`}
+                    >
+                      <div>
+                        <div className="text-sm font-bold text-stone-900">{rp.name}</div>
+                        <div className="flex items-center gap-2 text-xs text-stone-500">
+                          <span>HCP {rp.handicap}</span>
+                          {activeEvent.handicapCheckInOpen && rp.checkInStatus === 'verified' && (
+                            <span className="text-[10px] font-bold text-emerald-700">· Verified</span>
+                          )}
+                          {activeEvent.handicapCheckInOpen && rp.checkInStatus === 'pending' && (
+                            <span className="text-[10px] font-bold text-amber-700">
+                              · Pending ({formatHandicapIndex(rp.pendingHandicap)})
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    {selected && <CheckCircle2 className={`w-5 h-5 ${theme.primaryIconText}`} />}
-                  </button>
-                );
-              })}
-              <button
-                onClick={() => handleSelectPlayingAs(null)}
-                className="w-full p-3 rounded-xl border border-dashed border-stone-300 text-xs font-bold text-stone-600 hover:bg-stone-50"
-              >
-                Spectator / Show All Players
-              </button>
+                      {selected && <CheckCircle2 className={`w-5 h-5 ${theme.primaryIconText}`} />}
+                    </button>
+                  );
+                })}
+                <button
+                  onClick={() => handleSelectPlayingAs(null)}
+                  className="w-full p-3 rounded-xl border border-dashed border-stone-300 text-xs font-bold text-stone-600 hover:bg-stone-50"
+                >
+                  Spectator / Show All Players
+                </button>
               </div>
             </div>
           </div>
