@@ -9,9 +9,10 @@ import {
   CheckCircle2,
   Clock,
   Flag,
-  RotateCcw,
+  Lock,
   ShieldCheck,
   Sparkles,
+  Unlock,
   X
 } from 'lucide-react';
 import {
@@ -274,7 +275,9 @@ export default function RoundReviewModal({
   };
 
   const handleReopenAttest = async () => {
-    if (!attestKey || typeof onClearGroupAttestation !== 'function' || submitting) return;
+    if (!commissionerUnlocked || !attestKey || typeof onClearGroupAttestation !== 'function' || submitting) {
+      return;
+    }
     setSubmitting(true);
     try {
       await onClearGroupAttestation(attestKey);
@@ -331,27 +334,34 @@ export default function RoundReviewModal({
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-          {/* Already Attested Status Banner */}
+          {/* Already Attested & Locked Status Banner */}
           {existingAttestation && (
-            <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+            <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                {commissionerUnlocked ? (
+                  <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                ) : (
+                  <Lock className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                )}
                 <div className="text-xs text-emerald-950">
-                  <div className="font-extrabold">Scorecard Attested</div>
-                  <div className="text-emerald-800">
+                  <div className="font-extrabold">Scorecard Attested &amp; Locked</div>
+                  <div className="text-emerald-800 mt-0.5">
                     Confirmed by <strong>{existingAttestation.attestedBy}</strong>
-                    {existingAttestation.attestedAt ? ` at ${formatAttestTime(existingAttestation.attestedAt)}` : ''}
+                    {existingAttestation.attestedAt ? ` at ${formatAttestTime(existingAttestation.attestedAt)}` : ''}.{' '}
+                    {commissionerUnlocked
+                      ? 'As Commissioner, you can edit scores directly or unlock the card so players can edit and re-attest.'
+                      : 'Scores are locked. Ask the Commissioner to unlock if a correction is needed.'}
                   </div>
                 </div>
               </div>
-              {canAttest && typeof onClearGroupAttestation === 'function' && (
+              {commissionerUnlocked && typeof onClearGroupAttestation === 'function' && (
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={handleReopenAttest}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-[11px] font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 shrink-0"
                 >
-                  <RotateCcw className="w-3 h-3" /> Reopen
+                  <Unlock className="w-3.5 h-3.5" /> Unlock to Re-Attest
                 </button>
               )}
             </div>
@@ -578,12 +588,12 @@ export default function RoundReviewModal({
                   : 'bg-amber-600 hover:bg-amber-700'
               }`}
             >
-              <ShieldCheck className="w-4 h-4" />
+              <Lock className="w-3.5 h-3.5" />
               {submitting
                 ? 'Attesting...'
                 : reviewData.allComplete
-                ? 'Confirm & Attest 18-Hole Card'
-                : `Attest Card (${reviewData.missingHoles.length} Blank)`}
+                ? 'Confirm, Attest & Lock Card'
+                : `Attest & Lock (${reviewData.missingHoles.length} Blank)`}
             </button>
           )}
         </div>

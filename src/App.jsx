@@ -796,6 +796,30 @@ export default function App() {
     );
   }, [playingAsPlayer, activeEvent, activeRound]);
 
+  const getPlayerAttestation = (round, playerId) => {
+    if (!round || !playerId) return null;
+    const atts = round.groupAttestations;
+    if (!atts || typeof atts !== 'object') return null;
+    if (atts.all) return atts.all;
+    if (atts[`player_${playerId}`]) return atts[`player_${playerId}`];
+    for (const rec of Object.values(atts)) {
+      if (rec && Array.isArray(rec.playerIds) && rec.playerIds.includes(playerId)) {
+        return rec;
+      }
+    }
+    const groups = Array.isArray(round.groups) ? round.groups : [];
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      const gId = g.id || `group-${i + 1}`;
+      if (!atts[gId]) continue;
+      const inGroup = (g.matches || []).some(
+        (m) => (m.sideA || []).includes(playerId) || (m.sideB || []).includes(playerId)
+      );
+      if (inGroup) return atts[gId];
+    }
+    return null;
+  };
+
   const canEditPlayerScore = (rosterPlayer) => {
     if (!canEditActiveRoundScores) {
       return {
@@ -821,6 +845,14 @@ export default function App() {
       return {
         allowed: false,
         reason: `You can only edit scores for golfers in your group (${playingAsPlayer.name}).`,
+        openPicker: false
+      };
+    }
+    const att = getPlayerAttestation(activeRound, rosterPlayer?.playerId);
+    if (att) {
+      return {
+        allowed: false,
+        reason: 'This scorecard is attested and locked. Ask the Commissioner to unlock it.',
         openPicker: false
       };
     }
@@ -853,6 +885,15 @@ export default function App() {
       return {
         allowed: false,
         reason: `You can only edit scores for pairs in your group (${playingAsPlayer.name}).`,
+        openPicker: false
+      };
+    }
+    const groupAttested = Boolean(pair?.groupId && activeRound?.groupAttestations?.[pair.groupId]);
+    const anyPlayerAttested = pairIds.some((pid) => Boolean(getPlayerAttestation(activeRound, pid)));
+    if (groupAttested || anyPlayerAttested) {
+      return {
+        allowed: false,
+        reason: 'This scorecard is attested and locked. Ask the Commissioner to unlock it.',
         openPicker: false
       };
     }
@@ -1193,7 +1234,8 @@ export default function App() {
     }
     const editablePlayers = (playersToFill || []).filter((rp) => canEditPlayerScore(rp).allowed);
     if (editablePlayers.length === 0) {
-      showToast('You can only fill scores for golfers in your group.', 'error');
+      const firstBlocked = (playersToFill || []).map((rp) => canEditPlayerScore(rp)).find((r) => !r.allowed);
+      showToast(firstBlocked?.reason || 'You can only fill scores for golfers in your group.', 'error');
       return;
     }
     if (!user || !activeEvent || !activeRound) return;
@@ -2612,12 +2654,16 @@ export default function App() {
 
   const handleClearGroupAttestation = async (attestKey) => {
     if (!activeEvent || !activeRound || !attestKey) return;
+    if (!commissionerUnlocked) {
+      showToast('Only the Commissioner can unlock an attested scorecard.', 'error');
+      return;
+    }
     await updateActiveRoundFields(activeRound.id, (r) => {
       const next = { ...(r.groupAttestations || {}) };
       delete next[attestKey];
       return { ...r, groupAttestations: next };
     });
-    showToast('Attestation cleared — card reopened');
+    showToast('Card unlocked — golfers can now edit and re-attest');
   };
 
   const activeRoundFormat = getFormatById(activeRound?.format);
@@ -3030,7 +3076,8 @@ export default function App() {
     }
     const editablePairs = (pairsToFill || []).filter((pair) => canEditPairScore(pair).allowed);
     if (editablePairs.length === 0) {
-      showToast('You can only fill scores for pairs in your group.', 'error');
+      const firstBlocked = (pairsToFill || []).map((pair) => canEditPairScore(pair)).find((r) => !r.allowed);
+      showToast(firstBlocked?.reason || 'You can only fill scores for pairs in your group.', 'error');
       return;
     }
     if (!user || !activeEvent || !activeRound) return;

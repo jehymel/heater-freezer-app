@@ -676,10 +676,38 @@ export default function ScorecardTab({
   const isRoundLive = activeRound?.status === 'live';
   const requiresPlayerProfile = !commissionerUnlocked && !playingAsPlayer;
 
+  const isPlayerAttested = (playerId) => {
+    if (!playerId) return false;
+    const atts = activeRound?.groupAttestations;
+    if (!atts || typeof atts !== 'object') return false;
+    if (atts.all || atts[`player_${playerId}`]) return true;
+    for (const rec of Object.values(atts)) {
+      if (rec && Array.isArray(rec.playerIds) && rec.playerIds.includes(playerId)) {
+        return true;
+      }
+    }
+    const groups = Array.isArray(activeRound?.groups) ? activeRound.groups : [];
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      const gId = g.id || `group-${i + 1}`;
+      if (!atts[gId]) continue;
+      if ((g.matches || []).some((m) => (m.sideA || []).includes(playerId) || (m.sideB || []).includes(playerId))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const isPairAttested = (pair) => {
+    if (pair?.groupId && activeRound?.groupAttestations?.[pair.groupId]) return true;
+    return (pair?.playerIds || []).some((pid) => isPlayerAttested(pid));
+  };
+
   const isPlayerEditable = (rp) => {
     if (!canEditScores) return false;
     if (commissionerUnlocked) return true;
     if (!playingAsPlayer || !rp?.playerId) return false;
+    if (isPlayerAttested(rp.playerId)) return false;
     if (rp.playerId === playingAsPlayer.playerId) return true;
     return Boolean(playingAsGroupPlayerIds && playingAsGroupPlayerIds.has(rp.playerId));
   };
@@ -688,10 +716,31 @@ export default function ScorecardTab({
     if (!canEditScores) return false;
     if (commissionerUnlocked) return true;
     if (!playingAsPlayer) return false;
+    if (isPairAttested(pair)) return false;
     const pIds = pair?.playerIds || [];
     if (pIds.includes(playingAsPlayer.playerId)) return true;
     return Boolean(playingAsGroupPlayerIds && pIds.some((id) => playingAsGroupPlayerIds.has(id)));
   };
+
+  const isVisibleCardLockedByAttestation = useMemo(() => {
+    if (commissionerUnlocked) return false;
+    if (existingAttestation) return true;
+    if (isCaptainsChoiceRound) {
+      return filteredPairCards.length > 0 && filteredPairCards.every((pair) => isPairAttested(pair));
+    }
+    return (
+      filteredScorecardPlayers.length > 0 &&
+      filteredScorecardPlayers.every((rp) => isPlayerAttested(rp.playerId))
+    );
+  }, [
+    commissionerUnlocked,
+    existingAttestation,
+    isCaptainsChoiceRound,
+    filteredPairCards,
+    filteredScorecardPlayers,
+    activeRound?.groupAttestations,
+    activeRound?.groups
+  ]);
   const hasRatingSlope = Number(activeCourse?.slope) > 0;
   const activeRoundFormat = getFormatById(activeRound?.format);
   const isHeadToHeadRound =
@@ -1793,6 +1842,59 @@ export default function ScorecardTab({
         </button>
       </div>
 
+      {/* Attested & Locked Banner */}
+      {existingAttestation && (
+        <div
+          className={`rounded-2xl px-3.5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2.5 border ${
+            commissionerUnlocked
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+              : 'bg-stone-100 border-stone-300 text-stone-900'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            {commissionerUnlocked ? (
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            ) : (
+              <Lock className="w-4 h-4 text-stone-600 shrink-0 mt-0.5" />
+            )}
+            <div className="text-xs leading-snug">
+              <div className="font-extrabold">
+                {commissionerUnlocked
+                  ? 'Scorecard Attested (Commissioner Can Edit or Unlock)'
+                  : 'Scorecard Attested & Locked'}
+              </div>
+              <div className={`text-[11px] mt-0.5 ${commissionerUnlocked ? 'text-emerald-800' : 'text-stone-600'}`}>
+                {commissionerUnlocked
+                  ? `Confirmed by ${existingAttestation.attestedBy}. Edit any hole directly, or unlock so players can edit and re-attest.`
+                  : `Confirmed by ${existingAttestation.attestedBy}. Ask the Commissioner to unlock if a correction is needed.`}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {commissionerUnlocked && typeof onClearGroupAttestation === 'function' && (
+              <button
+                type="button"
+                onClick={() => onClearGroupAttestation(attestKey)}
+                className="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 text-xs font-extrabold transition-colors"
+              >
+                Unlock Card
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowRoundReview(true)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                commissionerUnlocked
+                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  : 'bg-stone-900 hover:bg-stone-800 text-white'
+              }`}
+            >
+              Summary
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* End-of-Round Ready Banner (appears once all 18 holes are entered and not yet attested) */}
       {isAll18Complete && !existingAttestation && (
         <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-3.5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
@@ -1801,7 +1903,7 @@ export default function ScorecardTab({
             <div className="text-xs text-emerald-950">
               <div className="font-extrabold">All 18 Holes Entered!</div>
               <div className="text-[11px] text-emerald-800">
-                Review Front/Back totals and attest the card before heading to the clubhouse.
+                Review Front/Back totals and attest the card to lock it in.
               </div>
             </div>
           </div>
@@ -1997,7 +2099,7 @@ export default function ScorecardTab({
       {/* Quick Convenience Bar */}
       <div className="flex items-center justify-between px-1 gap-2">
         <button
-          disabled={!canEditScores || requiresPlayerProfile}
+          disabled={!canEditScores || requiresPlayerProfile || isVisibleCardLockedByAttestation}
           onClick={() =>
             isCaptainsChoiceRound
               ? handleFillBlankPairPars(filteredPairCards, safeHoleIdx)
@@ -2011,6 +2113,16 @@ export default function ScorecardTab({
           <span className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
             <Lock className="w-3.5 h-3.5" />
             Locked (View Only)
+          </span>
+        ) : isVisibleCardLockedByAttestation ? (
+          <span className="text-[11px] text-stone-600 font-semibold flex items-center gap-1">
+            <Lock className="w-3.5 h-3.5" />
+            Attested &amp; Locked
+          </span>
+        ) : commissionerUnlocked && existingAttestation ? (
+          <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Attested · Commish Edit
           </span>
         ) : commissionerUnlocked && !isRoundLive ? (
           <span className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
