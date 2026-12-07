@@ -56,6 +56,7 @@ import {
   calculateCourseHandicap,
   getFormatById,
   getScrambleTeamHandicap,
+  getTeamFormatHandicap,
   getStrokesForHole,
   summarizeEventChampionships,
   summarizeRound
@@ -1754,7 +1755,7 @@ export default function App() {
   const fallbackNetStandings = useMemo(() => {
     if (!activeEvent?.roster?.length) return [];
     const nonScrambleRounds = (activeEvent.rounds || []).filter(
-      (r) => r.format !== 'best_ball_captains_choice' && r.format !== 'group_scramble'
+      (r) => !getFormatById(r.format).isScramble
     );
     return activeEvent.roster
       .map((rp) => {
@@ -2160,9 +2161,9 @@ export default function App() {
     setActiveTab('scorecard');
   };
 
-  const isGroupScrambleRound = activeRound?.format === 'group_scramble';
-  const isCaptainsChoiceRound =
-    activeRound?.format === 'best_ball_captains_choice' || isGroupScrambleRound;
+  const activeRoundFormat = getFormatById(activeRound?.format);
+  const isGroupScrambleRound = Boolean(activeRoundFormat.isGroupScramble);
+  const isCaptainsChoiceRound = Boolean(activeRoundFormat.isScramble);
 
   const roundPairCards = useMemo(() => {
     if (!activeEvent || !activeRound || !isCaptainsChoiceRound) return [];
@@ -2297,7 +2298,7 @@ export default function App() {
             players: members,
             playerIds: members.map((m) => m.playerId),
             label: members.map((m) => m.name).join(' & '),
-            teamHcp: getScrambleTeamHandicap(memberCourseHcps)
+            teamHcp: getTeamFormatHandicap(memberCourseHcps, activeRound?.format)
           });
         });
       });

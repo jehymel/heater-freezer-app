@@ -14,6 +14,7 @@ export const ROUND_FORMATS = [
     allowIndividual: true,
     defaultCountsForIndividual: true,
     defaultPoints: 1,
+    description: '2v2 · Best net ball per side wins each hole (Match Play)',
   },
   {
     id: 'best_ball_stroke',
@@ -25,6 +26,7 @@ export const ROUND_FORMATS = [
     allowIndividual: true,
     defaultCountsForIndividual: false,
     defaultPoints: 1,
+    description: '2v2 · Lowest 18-hole best-ball net total wins the match',
   },
   {
     id: 'best_ball_captains_choice',
@@ -33,9 +35,89 @@ export const ROUND_FORMATS = [
     mode: 'team_2v2',
     scoring: 'stroke',
     isScramble: true,
+    teamHcpRule: 'scramble',
     allowIndividual: false,
     defaultCountsForIndividual: false,
     defaultPoints: 1,
+    description: '2v2 Scramble Stroke Play · 35% / 15% USGA team HCP',
+  },
+  {
+    id: 'scramble_2v2_match',
+    label: '2v2 Scramble (Match)',
+    shortLabel: '2v2 Scramble',
+    mode: 'team_2v2',
+    scoring: 'match',
+    isScramble: true,
+    teamHcpRule: 'scramble',
+    allowIndividual: false,
+    defaultCountsForIndividual: false,
+    defaultPoints: 1,
+    description: '2v2 Scramble hole-by-hole Match Play · 35% / 15% USGA HCP',
+  },
+  {
+    id: 'alternate_shot_match',
+    label: 'Alternate Shot / Foursomes',
+    shortLabel: 'Alt Shot',
+    mode: 'team_2v2',
+    scoring: 'match',
+    isScramble: true,
+    teamHcpRule: 'alt_shot',
+    allowIndividual: false,
+    defaultCountsForIndividual: false,
+    defaultPoints: 1,
+    description: 'Ryder Cup Foursomes Match Play · 50% combined team HCP',
+  },
+  {
+    id: 'pinehurst_chapman_match',
+    label: 'Pinehurst / Chapman (Match)',
+    shortLabel: 'Pinehurst',
+    mode: 'team_2v2',
+    scoring: 'match',
+    isScramble: true,
+    teamHcpRule: 'pinehurst',
+    allowIndividual: false,
+    defaultCountsForIndividual: false,
+    defaultPoints: 1,
+    description: 'Both tee off, swap 2nd shots, then alternate · 60% / 40% HCP',
+  },
+  {
+    id: 'shamble_best_ball',
+    label: 'Shamble (Best Ball Match)',
+    shortLabel: 'Shamble',
+    mode: 'team_2v2',
+    scoring: 'match',
+    isScramble: false,
+    isShamble: true,
+    shambleHcpPct: 0.8,
+    allowIndividual: true,
+    defaultCountsForIndividual: false,
+    defaultPoints: 1,
+    description: 'Best drive, then play own ball · Best net wins hole (80% HCP)',
+  },
+  {
+    id: 'high_low_match',
+    label: 'High-Low (2 Pts / Hole)',
+    shortLabel: 'High-Low',
+    mode: 'team_2v2',
+    scoring: 'high_low',
+    isScramble: false,
+    allowIndividual: true,
+    defaultCountsForIndividual: true,
+    defaultPoints: 1,
+    description: '1 pt Low Net Ball + 1 pt High Net Ball every hole (36 pts)',
+  },
+  {
+    id: 'sixes_666',
+    label: '6-6-6 (Rotating Partners)',
+    shortLabel: '6-6-6 Sixes',
+    mode: 'sixes_666',
+    scoring: 'match',
+    isScramble: false,
+    isSixes: true,
+    allowIndividual: true,
+    defaultCountsForIndividual: true,
+    defaultPoints: 1,
+    description: 'Three 6-hole Best Ball matches per foursome · Swap on 7 & 13',
   },
   {
     id: 'group_scramble',
@@ -45,9 +127,11 @@ export const ROUND_FORMATS = [
     scoring: 'stroke',
     isScramble: true,
     isGroupScramble: true,
+    teamHcpRule: 'scramble',
     allowIndividual: false,
     defaultCountsForIndividual: false,
     defaultPoints: 0,
+    description: '2-, 3-, or 4-person Scramble ranked low group across the field',
   },
   {
     id: 'singles_match',
@@ -59,6 +143,7 @@ export const ROUND_FORMATS = [
     allowIndividual: true,
     defaultCountsForIndividual: true,
     defaultPoints: 1,
+    description: 'Two 1v1 Match Play duels inside each tee-time foursome',
   },
   {
     id: 'singles_stroke',
@@ -70,6 +155,34 @@ export const ROUND_FORMATS = [
     allowIndividual: true,
     defaultCountsForIndividual: true,
     defaultPoints: 1,
+    description: 'Two 1v1 18-hole Stroke Play duels inside each foursome',
+  },
+  {
+    id: 'field_stroke',
+    label: 'Field Stroke Play (Individual)',
+    shortLabel: 'Field Stroke',
+    mode: 'field_individual',
+    scoring: 'field_stroke',
+    isScramble: false,
+    isFieldIndividual: true,
+    allowIndividual: true,
+    defaultCountsForIndividual: true,
+    defaultPoints: 0,
+    description: 'Individual Low Net & Gross across the whole field · No 1v1',
+  },
+  {
+    id: 'stableford_field',
+    label: 'Stableford / Quota (Individual)',
+    shortLabel: 'Stableford',
+    mode: 'field_individual',
+    scoring: 'stableford',
+    isScramble: false,
+    isFieldIndividual: true,
+    isStableford: true,
+    allowIndividual: true,
+    defaultCountsForIndividual: true,
+    defaultPoints: 0,
+    description: 'Net Stableford points (Eagle 4, Birdie 3, Par 2, Bogey 1, Dbl 0)',
   },
 ];
 
@@ -141,6 +254,51 @@ export function getScrambleTeamHandicap(hcps = []) {
   );
 }
 
+/**
+ * Computes USGA team-card playing handicap for Scramble, Alternate Shot, and Pinehurst/Chapman.
+ */
+export function getTeamFormatHandicap(hcps = [], formatId = 'best_ball_captains_choice') {
+  const format = getFormatById(formatId);
+  const valid = (hcps || []).map((h) => Number(h) || 0).sort((a, b) => a - b);
+  if (valid.length === 0) return 0;
+  if (format.teamHcpRule === 'alt_shot') {
+    const sum = valid.reduce((acc, h) => acc + h, 0);
+    return Math.round(sum * 0.5);
+  }
+  if (format.teamHcpRule === 'pinehurst') {
+    if (valid.length === 1) return Math.round(valid[0] * 0.6);
+    return Math.round(valid[0] * 0.6 + valid[1] * 0.4);
+  }
+  return getScrambleTeamHandicap(valid);
+}
+
+/**
+ * Applies format-level individual handicap allowance (e.g., 80% for Shamble).
+ */
+export function getEffectiveIndividualHandicap(courseHcp, formatId = 'best_ball_match') {
+  const format = getFormatById(formatId);
+  const hcp = Number(courseHcp) || 0;
+  if (format.shambleHcpPct) {
+    return Math.round(hcp * format.shambleHcpPct);
+  }
+  return Math.round(hcp);
+}
+
+/**
+ * Standard Stableford points based on net score relative to par:
+ * Albatross+ (<= -3) = 5, Eagle (-2) = 4, Birdie (-1) = 3, Par (0) = 2, Bogey (+1) = 1, Double+ (>= +2) = 0.
+ */
+export function getStablefordHolePoints(netScore, par) {
+  if (netScore === null || netScore === undefined || !Number.isFinite(Number(netScore))) return 0;
+  const diff = Number(netScore) - (Number(par) || 4);
+  if (diff <= -3) return 5;
+  if (diff === -2) return 4;
+  if (diff === -1) return 3;
+  if (diff === 0) return 2;
+  if (diff === 1) return 1;
+  return 0;
+}
+
 function getHoleGross(playerScores, holeIndex) {
   if (!playerScores) return null;
   let val = null;
@@ -202,48 +360,69 @@ export function evaluateMatch(match, formatId, context) {
     useNet = true,
     useCourseHandicap = true,
     strokesOffLowMan = false,
+    holeStartIndex = 0,
+    holeEndIndex = 17,
   } = context || {};
+
+  const startIdx = Math.max(0, Math.min(17, Number(holeStartIndex) || 0));
+  const endIdx = Math.max(startIdx, Math.min(17, Number(holeEndIndex ?? 17)));
+  const totalHolesInMatch = endIdx - startIdx + 1;
 
   const sideA = match?.sideA || [];
   const sideB = match?.sideB || [];
-  const sideATeamId = inferSideTeamId(sideA, playersById, match?.sideATeamId);
-  const sideBTeamId = inferSideTeamId(sideB, playersById, match?.sideBTeamId);
+  const sideATeamId = match?.ignoreTeamId ? '' : inferSideTeamId(sideA, playersById, match?.sideATeamId);
+  const sideBTeamId = match?.ignoreTeamId ? '' : inferSideTeamId(sideB, playersById, match?.sideBTeamId);
   const pointsValue = Number(match?.pointsValue ?? format.defaultPoints) || 1;
   const allMatchPlayers = [...sideA, ...sideB];
 
   const courseHcps = {};
+  const adjustedHcps = {};
   allMatchPlayers.forEach((pid) => {
-    courseHcps[pid] = getPlayerCourseHandicap(playersById, pid, course, holes, useCourseHandicap);
+    const ch = getPlayerCourseHandicap(playersById, pid, course, holes, useCourseHandicap);
+    courseHcps[pid] = ch;
+    adjustedHcps[pid] = getEffectiveIndividualHandicap(ch, format.id);
   });
 
   const lowManHcp =
     strokesOffLowMan && allMatchPlayers.length > 0
-      ? Math.min(...allMatchPlayers.map((pid) => courseHcps[pid]))
+      ? Math.min(...allMatchPlayers.map((pid) => adjustedHcps[pid]))
       : 0;
 
   const playingHcp = {};
   allMatchPlayers.forEach((pid) => {
     playingHcp[pid] = useNet
       ? strokesOffLowMan
-        ? Math.max(0, courseHcps[pid] - lowManHcp)
-        : courseHcps[pid]
+        ? Math.max(0, adjustedHcps[pid] - lowManHcp)
+        : adjustedHcps[pid]
       : 0;
   });
 
   const sideAScrambleHcp = useNet
-    ? getScrambleTeamHandicap(sideA.map((pid) => courseHcps[pid]))
+    ? getTeamFormatHandicap(sideA.map((pid) => courseHcps[pid]), format.id)
     : 0;
   const sideBScrambleHcp = useNet
-    ? getScrambleTeamHandicap(sideB.map((pid) => courseHcps[pid]))
+    ? getTeamFormatHandicap(sideB.map((pid) => courseHcps[pid]), format.id)
     : 0;
 
   const holeResults = [];
   let holesPlayed = 0;
   let sideAHolesWon = 0;
   let sideBHolesWon = 0;
+  let sideAHolePoints = 0;
+  let sideBHolePoints = 0;
   let sideATotal = 0;
   let sideBTotal = 0;
   let parPlayed = 0;
+
+  const getSideNetArray = (sideIds, holeIndex, si) =>
+    sideIds
+      .map((pid) => {
+        const gross = getHoleGross(scoresByPlayerId[pid], holeIndex);
+        if (gross === null) return null;
+        return gross - getStrokesForHole(playingHcp[pid], si);
+      })
+      .filter((s) => s !== null)
+      .sort((a, b) => a - b);
 
   const getSideHoleScore = (sideIds, scrambleHcp, holeIndex, si) => {
     if (format.isScramble) {
@@ -255,23 +434,91 @@ export function evaluateMatch(match, formatId, context) {
       return teamGross - getStrokesForHole(scrambleHcp, si);
     }
 
-    const netScores = sideIds
-      .map((pid) => {
-        const gross = getHoleGross(scoresByPlayerId[pid], holeIndex);
-        if (gross === null) return null;
-        return gross - getStrokesForHole(playingHcp[pid], si);
-      })
-      .filter((s) => s !== null);
-
-    return netScores.length > 0 ? Math.min(...netScores) : null;
+    const netScores = getSideNetArray(sideIds, holeIndex, si);
+    return netScores.length > 0 ? netScores[0] : null;
   };
 
   let closedOutLead = null;
   let closedOutHolesRemaining = null;
 
-  for (let i = 0; i < 18; i++) {
+  for (let i = startIdx; i <= endIdx; i++) {
     const par = getHolePar(holes, i);
     const si = getHoleStrokeIndex(holes, i);
+
+    if (format.scoring === 'high_low') {
+      const netA = getSideNetArray(sideA, i, si);
+      const netB = getSideNetArray(sideB, i, si);
+      const lowA = netA.length > 0 ? netA[0] : null;
+      const lowB = netB.length > 0 ? netB[0] : null;
+      const highA = netA.length > 0 ? netA[netA.length - 1] : null;
+      const highB = netB.length > 0 ? netB[netB.length - 1] : null;
+
+      let winner = null;
+      let lowWinner = null;
+      let highWinner = null;
+      let holeAPts = 0;
+      let holeBPts = 0;
+
+      if (lowA !== null && lowB !== null) {
+        holesPlayed += 1;
+        sideATotal += lowA;
+        sideBTotal += lowB;
+        parPlayed += par;
+
+        if (lowA < lowB) {
+          lowWinner = 'A';
+          holeAPts += 1;
+        } else if (lowB < lowA) {
+          lowWinner = 'B';
+          holeBPts += 1;
+        } else {
+          lowWinner = 'TIE';
+          holeAPts += 0.5;
+          holeBPts += 0.5;
+        }
+
+        if (highA < highB) {
+          highWinner = 'A';
+          holeAPts += 1;
+        } else if (highB < highA) {
+          highWinner = 'B';
+          holeBPts += 1;
+        } else {
+          highWinner = 'TIE';
+          holeAPts += 0.5;
+          holeBPts += 0.5;
+        }
+
+        sideAHolePoints += holeAPts;
+        sideBHolePoints += holeBPts;
+        if (holeAPts > holeBPts) {
+          winner = 'A';
+          sideAHolesWon += 1;
+        } else if (holeBPts > holeAPts) {
+          winner = 'B';
+          sideBHolesWon += 1;
+        } else {
+          winner = 'TIE';
+        }
+      }
+
+      holeResults.push({
+        holeNumber: i + 1,
+        par,
+        strokeIndex: si,
+        sideAScore: lowA,
+        sideBScore: lowB,
+        sideAHigh: highA,
+        sideBHigh: highB,
+        lowWinner,
+        highWinner,
+        holeAPts,
+        holeBPts,
+        winner,
+      });
+      continue;
+    }
+
     const sideAScore = getSideHoleScore(sideA, sideAScrambleHcp, i, si);
     const sideBScore = getSideHoleScore(sideB, sideBScrambleHcp, i, si);
 
@@ -294,7 +541,7 @@ export function evaluateMatch(match, formatId, context) {
 
       if (format.scoring === 'match' && closedOutLead === null) {
         const runningLead = sideAHolesWon - sideBHolesWon;
-        const remainingAfterHole = 18 - holesPlayed;
+        const remainingAfterHole = totalHolesInMatch - holesPlayed;
         if (Math.abs(runningLead) > remainingAfterHole && remainingAfterHole > 0) {
           closedOutLead = runningLead;
           closedOutHolesRemaining = remainingAfterHole;
@@ -312,7 +559,7 @@ export function evaluateMatch(match, formatId, context) {
     });
   }
 
-  const holesRemaining = 18 - holesPlayed;
+  const holesRemaining = totalHolesInMatch - holesPlayed;
   let sideALead = 0;
   let isComplete = false;
   let statusText = 'Not started';
@@ -326,26 +573,40 @@ export function evaluateMatch(match, formatId, context) {
     } else {
       sideALead = sideAHolesWon - sideBHolesWon;
       const absLead = Math.abs(sideALead);
-      isComplete = holesPlayed === 18 || absLead > holesRemaining;
+      isComplete = holesPlayed === totalHolesInMatch || absLead > holesRemaining;
 
       if (holesPlayed === 0) {
         statusText = 'Not started';
       } else if (sideALead === 0) {
-        statusText = holesPlayed === 18 ? 'A/S (Final)' : 'AS';
+        statusText = holesPlayed === totalHolesInMatch ? 'A/S (Final)' : 'AS';
       } else {
         const leader = sideALead > 0 ? 'A' : 'B';
         if (absLead > holesRemaining && holesRemaining > 0) {
           statusText = `${leader} ${absLead} & ${holesRemaining}`;
-        } else if (holesPlayed === 18) {
+        } else if (holesPlayed === totalHolesInMatch) {
           statusText = `${leader} ${absLead} UP (Final)`;
         } else {
           statusText = `${leader} ${absLead} UP`;
         }
       }
     }
+  } else if (format.scoring === 'high_low') {
+    sideALead = Number((sideAHolePoints - sideBHolePoints).toFixed(1));
+    isComplete = holesPlayed === totalHolesInMatch;
+
+    if (holesPlayed === 0) {
+      statusText = 'Not started';
+    } else if (sideALead === 0) {
+      statusText = isComplete
+        ? `TIED ${sideAHolePoints}–${sideBHolePoints} (Final)`
+        : `TIED ${sideAHolePoints}–${sideBHolePoints}`;
+    } else {
+      const leader = sideALead > 0 ? 'A' : 'B';
+      statusText = `${leader} ${sideAHolePoints}–${sideBHolePoints}${isComplete ? ' (Final)' : ''}`;
+    }
   } else {
     sideALead = sideBTotal - sideATotal;
-    isComplete = holesPlayed === 18;
+    isComplete = holesPlayed === totalHolesInMatch;
 
     if (holesPlayed === 0) {
       statusText = 'Not started';
@@ -379,6 +640,8 @@ export function evaluateMatch(match, formatId, context) {
 
   return {
     matchId: match?.id,
+    segmentLabel: match?.segmentLabel || null,
+    holeRange: [startIdx + 1, endIdx + 1],
     countsForIndividual,
     pointsValue,
     format,
@@ -386,10 +649,14 @@ export function evaluateMatch(match, formatId, context) {
     sideB,
     sideATeamId,
     sideBTeamId,
+    sideATeamHcp: sideAScrambleHcp,
+    sideBTeamHcp: sideBScrambleHcp,
     holesPlayed,
     holesRemaining,
     isComplete,
     sideALead,
+    sideAHolePoints,
+    sideBHolePoints,
     statusText,
     sideAPoints,
     sideBPoints,
@@ -670,6 +937,274 @@ export function summarizeRound(round, context) {
       totalMatches,
       groups: evaluatedGroups,
       groupScrambleStandings,
+      fieldStandings: [],
+    };
+  }
+
+  if (format.isFieldIndividual) {
+    const {
+      playersById = {},
+      scoresByPlayerId = {},
+      holes = [],
+      course = null,
+      useCourseHandicap = true,
+    } = context || {};
+    const useNet = round?.useNet !== false;
+    const seenPlayerIds = new Set();
+    const playerMetaById = {};
+
+    const evaluatedGroups = groups.map((group, idx) => {
+      const normalizedGroup = {
+        ...group,
+        id: group.id || `group-${idx + 1}`,
+        name: group.name || `Group ${idx + 1}`,
+      };
+      const memberIds = [];
+      (normalizedGroup.matches || []).forEach((m) => {
+        [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
+          if (pid && !memberIds.includes(pid)) {
+            memberIds.push(pid);
+          }
+          if (pid && !seenPlayerIds.has(pid)) {
+            seenPlayerIds.add(pid);
+            playerMetaById[pid] = {
+              groupId: normalizedGroup.id,
+              groupName: normalizedGroup.name,
+              teeTime: normalizedGroup.teeTime || '',
+            };
+          }
+        });
+      });
+      return {
+        ...normalizedGroup,
+        memberIds,
+        evaluatedMatches: [],
+      };
+    });
+
+    // Also include any active roster player who has scored holes even if not yet placed in a group
+    Object.keys(scoresByPlayerId || {}).forEach((pid) => {
+      if (seenPlayerIds.has(pid) || !playersById[pid]) return;
+      for (let i = 0; i < 18; i++) {
+        if (getHoleGross(scoresByPlayerId[pid], i) !== null) {
+          seenPlayerIds.add(pid);
+          playerMetaById[pid] = { groupId: '', groupName: 'Unassigned', teeTime: '' };
+          break;
+        }
+      }
+    });
+
+    const rawStandings = Array.from(seenPlayerIds)
+      .filter((pid) => Boolean(playersById[pid]))
+      .map((pid) => {
+        const p = playersById[pid];
+        const courseHcp = getPlayerCourseHandicap(playersById, pid, course, holes, useCourseHandicap);
+        const holeResults = [];
+        let holesPlayed = 0;
+        let grossTotal = 0;
+        let netTotal = 0;
+        let parPlayed = 0;
+        let stablefordPoints = 0;
+
+        for (let i = 0; i < 18; i++) {
+          const par = getHolePar(holes, i);
+          const si = getHoleStrokeIndex(holes, i);
+          const strokes = useNet ? getStrokesForHole(courseHcp, si) : 0;
+          const gross = getHoleGross(scoresByPlayerId[pid], i);
+          let net = null;
+          let pts = null;
+          if (gross !== null) {
+            net = gross - strokes;
+            pts = getStablefordHolePoints(net, par);
+            holesPlayed += 1;
+            grossTotal += gross;
+            netTotal += net;
+            parPlayed += par;
+            stablefordPoints += pts;
+          }
+          holeResults.push({
+            holeNumber: i + 1,
+            par,
+            strokeIndex: si,
+            strokes,
+            gross,
+            net,
+            stablefordPoints: pts,
+          });
+        }
+
+        const isComplete = holesPlayed === 18;
+        totalMatches += 1;
+        if (isComplete) completedMatches += 1;
+
+        return {
+          playerId: pid,
+          name: p?.name || 'Unknown',
+          teamId: p?.teamId ?? p?.team ?? '',
+          courseHcp,
+          groupId: playerMetaById[pid]?.groupId || '',
+          groupName: playerMetaById[pid]?.groupName || '',
+          teeTime: playerMetaById[pid]?.teeTime || '',
+          holesPlayed,
+          isComplete,
+          grossTotal: holesPlayed > 0 ? grossTotal : null,
+          grossToPar: holesPlayed > 0 ? grossTotal - parPlayed : null,
+          netTotal: holesPlayed > 0 ? netTotal : null,
+          netToPar: holesPlayed > 0 ? netTotal - parPlayed : null,
+          stablefordPoints: holesPlayed > 0 ? stablefordPoints : null,
+          holeResults,
+        };
+      });
+
+    const sortedField = [...rawStandings].sort((a, b) => {
+      if (a.holesPlayed === 0 && b.holesPlayed === 0) return a.name.localeCompare(b.name);
+      if (a.holesPlayed === 0) return 1;
+      if (b.holesPlayed === 0) return -1;
+      if (format.isStableford) {
+        if (b.stablefordPoints !== a.stablefordPoints) return b.stablefordPoints - a.stablefordPoints;
+        if (a.netToPar !== b.netToPar) return a.netToPar - b.netToPar;
+        if (a.grossToPar !== b.grossToPar) return a.grossToPar - b.grossToPar;
+        return a.name.localeCompare(b.name);
+      }
+      const aMetric = useNet ? a.netToPar : a.grossToPar;
+      const bMetric = useNet ? b.netToPar : b.grossToPar;
+      if (aMetric !== bMetric) return aMetric - bMetric;
+      const aTot = useNet ? a.netTotal : a.grossTotal;
+      const bTot = useNet ? b.netTotal : b.grossTotal;
+      if (aTot !== bTot) return aTot - bTot;
+      return a.name.localeCompare(b.name);
+    });
+
+    const metricFor = (s) => {
+      if (s.holesPlayed === 0) return null;
+      if (format.isStableford) return s.stablefordPoints;
+      return useNet ? s.netToPar : s.grossToPar;
+    };
+
+    const fieldStandings = sortedField.map((s) => {
+      const val = metricFor(s);
+      if (val === null) return { ...s, rankLabel: '–', rankNum: 999 };
+      const firstIdx = sortedField.findIndex((x) => metricFor(x) === val);
+      const countSame = sortedField.filter((x) => metricFor(x) === val).length;
+      const rankNum = firstIdx + 1;
+      return { ...s, rankLabel: countSame > 1 ? `T${rankNum}` : String(rankNum), rankNum };
+    });
+
+    return {
+      format,
+      teamAPoints: 0,
+      teamBPoints: 0,
+      pointsByTeamId,
+      completedMatches,
+      totalMatches,
+      groups: evaluatedGroups,
+      groupScrambleStandings: [],
+      fieldStandings,
+    };
+  }
+
+  if (format.isSixes) {
+    const playersById = context?.playersById || {};
+    const sameTeamForSide = (sideIds) => {
+      const tids = (sideIds || [])
+        .map((pid) => playersById[pid]?.teamId ?? playersById[pid]?.team ?? '')
+        .filter(Boolean);
+      if (tids.length === 0 || tids.length !== sideIds.length) return '';
+      return tids.every((t) => t === tids[0]) ? tids[0] : '';
+    };
+
+    const evaluatedGroups = groups.map((group, gIdx) => {
+      const allIds = [];
+      let basePoints = 1;
+      let baseCountsInd = true;
+      (group.matches || []).forEach((m, mIdx) => {
+        if (mIdx === 0) {
+          if (m.pointsValue !== undefined) basePoints = Number(m.pointsValue) || 1;
+          if (m.countsForIndividual !== undefined) baseCountsInd = Boolean(m.countsForIndividual);
+        }
+        [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
+          if (pid && !allIds.includes(pid)) allIds.push(pid);
+        });
+      });
+
+      const segments = [];
+      if (allIds.length >= 4) {
+        const [p0, p1, p2, p3] = allIds;
+        segments.push(
+          { id: `${group.id || `g${gIdx + 1}`}-seg1`, segmentLabel: 'Holes 1–6', start: 0, end: 5, sideA: [p0, p1], sideB: [p2, p3] },
+          { id: `${group.id || `g${gIdx + 1}`}-seg2`, segmentLabel: 'Holes 7–12', start: 6, end: 11, sideA: [p0, p2], sideB: [p1, p3] },
+          { id: `${group.id || `g${gIdx + 1}`}-seg3`, segmentLabel: 'Holes 13–18', start: 12, end: 17, sideA: [p0, p3], sideB: [p1, p2] }
+        );
+      } else if (allIds.length === 3) {
+        const [p0, p1, p2] = allIds;
+        segments.push(
+          { id: `${group.id || `g${gIdx + 1}`}-seg1`, segmentLabel: 'Holes 1–6', start: 0, end: 5, sideA: [p0, p1], sideB: [p2] },
+          { id: `${group.id || `g${gIdx + 1}`}-seg2`, segmentLabel: 'Holes 7–12', start: 6, end: 11, sideA: [p0, p2], sideB: [p1] },
+          { id: `${group.id || `g${gIdx + 1}`}-seg3`, segmentLabel: 'Holes 13–18', start: 12, end: 17, sideA: [p1, p2], sideB: [p0] }
+        );
+      } else if (allIds.length === 2) {
+        const [p0, p1] = allIds;
+        segments.push(
+          { id: `${group.id || `g${gIdx + 1}`}-seg1`, segmentLabel: 'Holes 1–6', start: 0, end: 5, sideA: [p0], sideB: [p1] },
+          { id: `${group.id || `g${gIdx + 1}`}-seg2`, segmentLabel: 'Holes 7–12', start: 6, end: 11, sideA: [p0], sideB: [p1] },
+          { id: `${group.id || `g${gIdx + 1}`}-seg3`, segmentLabel: 'Holes 13–18', start: 12, end: 17, sideA: [p0], sideB: [p1] }
+        );
+      }
+
+      const evaluatedMatches = segments.map((seg) => {
+        const tA = sameTeamForSide(seg.sideA);
+        const tB = sameTeamForSide(seg.sideB);
+        const result = evaluateMatch(
+          {
+            id: seg.id,
+            segmentLabel: seg.segmentLabel,
+            sideA: seg.sideA,
+            sideB: seg.sideB,
+            sideATeamId: tA,
+            sideBTeamId: tB,
+            ignoreTeamId: !tA || !tB || tA === tB,
+            pointsValue: basePoints,
+            countsForIndividual: baseCountsInd,
+          },
+          format.id,
+          {
+            ...context,
+            strokesOffLowMan: Boolean(round?.strokesOffLowMan),
+            holeStartIndex: seg.start,
+            holeEndIndex: seg.end,
+          }
+        );
+        totalMatches += 1;
+        teamAPoints += result.sideAPoints;
+        teamBPoints += result.sideBPoints;
+        if (result.sideATeamId) {
+          pointsByTeamId[result.sideATeamId] =
+            (pointsByTeamId[result.sideATeamId] || 0) + result.sideAPoints;
+        }
+        if (result.sideBTeamId) {
+          pointsByTeamId[result.sideBTeamId] =
+            (pointsByTeamId[result.sideBTeamId] || 0) + result.sideBPoints;
+        }
+        if (result.isComplete) completedMatches += 1;
+        return result;
+      });
+
+      return {
+        ...group,
+        evaluatedMatches,
+      };
+    });
+
+    return {
+      format,
+      teamAPoints,
+      teamBPoints,
+      pointsByTeamId,
+      completedMatches,
+      totalMatches,
+      groups: evaluatedGroups,
+      groupScrambleStandings: [],
+      fieldStandings: [],
     };
   }
 
@@ -709,6 +1244,7 @@ export function summarizeRound(round, context) {
     totalMatches,
     groups: evaluatedGroups,
     groupScrambleStandings: [],
+    fieldStandings: [],
   };
 }
 
@@ -800,6 +1336,45 @@ export function createDefaultGroupsForTeams(
   const defaultInd = Boolean(format.defaultCountsForIndividual);
   const targetGroups = Math.max(1, Math.ceil(players.length / 4));
   const maxSides = targetGroups * 2;
+
+  // Dedicated Field Individual (Field Stroke / Stableford) & 6-6-6 Sixes foursome builder:
+  // Cleanly groups players into balanced tee-time foursomes without forcing 2-team splits.
+  if (format.isFieldIndividual || format.isSixes) {
+    const orderedIds = (shuffle ? shuffleList(players) : players).map(getPid).filter(Boolean);
+    const chunks = Array.from({ length: targetGroups }, () => []);
+    const baseSize = Math.floor(orderedIds.length / targetGroups);
+    const extras = orderedIds.length % targetGroups;
+    let cursor = 0;
+    for (let g = 0; g < targetGroups; g++) {
+      const size = baseSize + (g < extras ? 1 : 0);
+      chunks[g] = orderedIds.slice(cursor, cursor + size);
+      cursor += size;
+    }
+
+    return chunks.map((memberIds, idx) => {
+      const gNum = idx + 1;
+      const sideA = memberIds.slice(0, 2);
+      const sideB = memberIds.slice(2, 4);
+      const teamAId = sideA[0] ? players.find((p) => getPid(p) === sideA[0])?.teamId || '' : '';
+      const teamBId = sideB[0] ? players.find((p) => getPid(p) === sideB[0])?.teamId || '' : '';
+      return {
+        id: `group-${gNum}`,
+        name: `Group ${gNum}`,
+        teeTime: '',
+        matches: [
+          {
+            id: `g${gNum}-m1`,
+            sideA,
+            sideB,
+            sideATeamId: teamAId,
+            sideBTeamId: teamBId,
+            pointsValue: format.isSixes ? 1 : 0,
+            countsForIndividual: true,
+          },
+        ],
+      };
+    });
+  }
 
   // Dedicated Group Scramble builder:
   // - 2-Person Scramble: builds foursome Groups (Math.ceil(N/4)) with TWO 2-person teams playing together in each group (sideA & sideB)
@@ -1328,7 +1903,9 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       const memberCourseHcps = tStat.members.map((m) =>
         getPlayerCourseHandicap(playersById, m.id, roundCourse, holes, useCourseHandicap)
       );
-      const scrambleHcp = useNet ? getScrambleTeamHandicap(memberCourseHcps) : 0;
+      const teamCardHcp = useNet
+        ? getTeamFormatHandicap(memberCourseHcps, rSummary.format.id)
+        : 0;
 
       for (let i = 0; i < 18; i++) {
         const par = getHolePar(holes, i);
@@ -1340,7 +1917,7 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
             .filter((v) => v !== null);
           if (grossVals.length === 0) continue;
           const bestGross = Math.min(...grossVals);
-          const bestNet = bestGross - (useNet ? getStrokesForHole(scrambleHcp, si) : 0);
+          const bestNet = bestGross - (useNet ? getStrokesForHole(teamCardHcp, si) : 0);
           tStat.holesPlayed += 1;
           tStat.grossTotal += bestGross;
           tStat.grossToPar += bestGross - par;
@@ -1353,7 +1930,8 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
             const g = getHoleGross(scoresByPlayerId[m.id], i);
             if (g === null) return;
             grossVals.push(g);
-            const strokes = useNet ? getStrokesForHole(memberCourseHcps[mIdx], si) : 0;
+            const effHcp = getEffectiveIndividualHandicap(memberCourseHcps[mIdx], rSummary.format.id);
+            const strokes = useNet ? getStrokesForHole(effHcp, si) : 0;
             netVals.push(g - strokes);
           });
           if (netVals.length === 0) continue;
@@ -1372,6 +1950,46 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
     const strokeCountedThisRound = new Set();
     let roundHasQualifying = false;
 
+    const addPlayerRoundStrokes = (pid) => {
+      const stat = indStats[pid];
+      if (!stat || strokeCountedThisRound.has(pid)) return;
+      strokeCountedThisRound.add(pid);
+      const courseHcp = getPlayerCourseHandicap(
+        playersById,
+        pid,
+        roundCourse,
+        holes,
+        useCourseHandicap
+      );
+      const effHcp = getEffectiveIndividualHandicap(courseHcp, rSummary.format.id);
+      let playedInRound = 0;
+      for (let i = 0; i < 18; i++) {
+        const gross = getHoleGross(scoresByPlayerId[pid], i);
+        if (gross === null) continue;
+        const par = getHolePar(holes, i);
+        const si = getHoleStrokeIndex(holes, i);
+        const net = gross - getStrokesForHole(effHcp, si);
+        playedInRound += 1;
+        stat.holesPlayed += 1;
+        stat.grossTotal += gross;
+        stat.grossToPar += gross - par;
+        stat.netTotal += net;
+        stat.netToPar += net - par;
+      }
+      if (playedInRound > 0) {
+        stat.qualifyingRounds += 1;
+      }
+    };
+
+    if (rSummary.format.isFieldIndividual && round?.countsForIndividual !== false) {
+      roundHasQualifying = true;
+      (rSummary.fieldStandings || []).forEach((fs) => {
+        if (fs.holesPlayed > 0) {
+          addPlayerRoundStrokes(fs.playerId);
+        }
+      });
+    }
+
     rSummary.groups.forEach((group) => {
       group.evaluatedMatches.forEach((res) => {
         if (!res.countsForIndividual || rSummary.format.isScramble) return;
@@ -1389,34 +2007,7 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
               else if (lead < 0) stat.losses += 1;
               else stat.halves += 1;
             }
-
-            if (!strokeCountedThisRound.has(pid)) {
-              strokeCountedThisRound.add(pid);
-              const courseHcp = getPlayerCourseHandicap(
-                playersById,
-                pid,
-                roundCourse,
-                holes,
-                useCourseHandicap
-              );
-              let playedInRound = 0;
-              for (let i = 0; i < 18; i++) {
-                const gross = getHoleGross(scoresByPlayerId[pid], i);
-                if (gross === null) continue;
-                const par = getHolePar(holes, i);
-                const si = getHoleStrokeIndex(holes, i);
-                const net = gross - getStrokesForHole(courseHcp, si);
-                playedInRound += 1;
-                stat.holesPlayed += 1;
-                stat.grossTotal += gross;
-                stat.grossToPar += gross - par;
-                stat.netTotal += net;
-                stat.netToPar += net - par;
-              }
-              if (playedInRound > 0) {
-                stat.qualifyingRounds += 1;
-              }
-            }
+            addPlayerRoundStrokes(pid);
           });
         };
 

@@ -24,6 +24,7 @@ import {
   createDefaultGroupsForTeams,
   getFormatById,
   getScrambleTeamHandicap,
+  getTeamFormatHandicap,
   summarizeRound,
 } from './formats';
 import { EVENT_THEMES } from './seedData';
@@ -615,7 +616,7 @@ export default function RoundMatches({
           </div>
         </div>
 
-        {/* Team Points Strip or Group Scramble Leader Strip */}
+        {/* Team Points Strip, Field Individual Leader Strip, or Group Scramble Leader Strip */}
         {activeFormat.isGroupScramble ? (
           <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="font-semibold text-stone-800">
@@ -634,6 +635,30 @@ export default function RoundMatches({
               {(summary.groupScrambleStandings || []).length}{' '}
               {(summary.groupScrambleStandings || []).length === 1 ? 'Team' : 'Teams'} ·{' '}
               {summary.groups.length} {summary.groups.length === 1 ? 'Group' : 'Groups'} · Team Champion Only
+            </span>
+          </div>
+        ) : activeFormat.isFieldIndividual ? (
+          <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="font-semibold text-stone-800">
+              {(() => {
+                const top = (summary.fieldStandings || [])[0];
+                if (!top || top.holesPlayed === 0) {
+                  return activeFormat.isStableford
+                    ? 'Stableford Field Leaderboard · Awaiting scores'
+                    : 'Individual Field Leaderboard · Awaiting scores';
+                }
+                const leaders = summary.fieldStandings.filter((s) => s.rankNum === 1);
+                const metricText = activeFormat.isStableford
+                  ? `${top.stablefordPoints} pts`
+                  : `${formatToPar(useNet ? top.netToPar : top.grossToPar)} ${useNet ? 'Net' : 'Gross'}`;
+                return leaders.length > 1
+                  ? `Tied for 1st: ${leaders.map((s) => s.name.split(' ')[0]).join(' & ')} (${metricText})`
+                  : `Leader: ${top.name} (${metricText})`;
+              })()}
+            </div>
+            <span className="text-[11px] font-semibold text-stone-500 shrink-0">
+              {(summary.fieldStandings || []).length} Golfers · {summary.groups.length}{' '}
+              {summary.groups.length === 1 ? 'Group' : 'Groups'} · Individual Field
             </span>
           </div>
         ) : isMultiTeam ? (
@@ -721,13 +746,14 @@ export default function RoundMatches({
                   >
                     <div className="font-semibold">{fmt.label}</div>
                     <div className={`text-[11px] mt-0.5 ${selected ? theme.formatSubActive : 'text-stone-500'}`}>
-                      {fmt.isGroupScramble
-                        ? '2, 3, or 4-Person Scramble · Low team overall'
-                        : fmt.mode === 'singles_1v1'
-                        ? '1v1 Singles · 2 matches / group'
-                        : fmt.isScramble
-                        ? '2v2 Team Only · 2 pair scorecards'
-                        : '2v2 Team · 1 match / group'}
+                      {fmt.description ||
+                        (fmt.isGroupScramble
+                          ? '2, 3, or 4-Person Scramble · Low team overall'
+                          : fmt.mode === 'singles_1v1'
+                          ? '1v1 Singles · 2 matches / group'
+                          : fmt.isScramble
+                          ? '2v2 Team Only · 2 pair scorecards'
+                          : '2v2 Team · 1 match / group')}
                     </div>
                   </button>
                 );
@@ -771,7 +797,7 @@ export default function RoundMatches({
               </div>
             )}
 
-            {useNet && !activeFormat.isScramble && (
+            {useNet && !activeFormat.isScramble && !activeFormat.isFieldIndividual && (
               <label className="inline-flex items-center gap-2 text-sm text-stone-800 cursor-pointer">
                 <input
                   type="checkbox"
@@ -789,7 +815,27 @@ export default function RoundMatches({
                   ? scrambleGroupSize === 2
                     ? '2-Person Scramble plays in foursomes (2 teams per group) · USGA 35%/15% allowance · Low Team Overall.'
                     : 'Group Scramble uses USGA team allowance (35%/15% for 2-man, 20%/15%/10% for 3-man, 25%/20%/15%/10% for 4-man) · Team Champion only.'
+                  : activeFormat.teamHcpRule === 'alt_shot'
+                  ? 'Alternate Shot / Foursomes uses 50% of combined partner Course Handicaps (Team Cup only).'
+                  : activeFormat.teamHcpRule === 'pinehurst'
+                  ? 'Pinehurst / Chapman uses 60% low + 40% high partner Course Handicap (Team Cup only).'
+                  : activeFormat.scoring === 'match'
+                  ? '2v2 Scramble Match uses USGA 35% low + 15% high Course Handicap · Hole-by-hole Match Play.'
                   : "Captain's Choice uses USGA 35% low + 15% high Course Handicap (Team Cup only)."}
+              </span>
+            )}
+
+            {!activeFormat.isScramble && (activeFormat.isShamble || activeFormat.scoring === 'high_low' || activeFormat.isSixes || activeFormat.isFieldIndividual) && (
+              <span className="text-xs text-stone-600">
+                {activeFormat.isShamble
+                  ? 'Shamble applies 80% Course Handicap per player · Best drive, then play your own ball (Best Ball Match).'
+                  : activeFormat.scoring === 'high_low'
+                  ? 'High-Low awards 1 pt for Low Net Ball + 1 pt for High Net Ball on every hole (36 hole pts total).'
+                  : activeFormat.isSixes
+                  ? '6-6-6 automatically rotates partners inside each foursome on Holes 1–6, 7–12, and 13–18 (3 pts / group).'
+                  : activeFormat.isStableford
+                  ? 'Net Stableford points: Albatross+ 5, Eagle 4, Birdie 3, Par 2, Bogey 1, Double+ 0.'
+                  : 'Individual Field Stroke Play across all tee-time groups · No head-to-head opponents.'}
               </span>
             )}
           </div>
@@ -1378,6 +1424,239 @@ export default function RoundMatches({
             );
           })}
         </div>
+      ) : activeFormat.isFieldIndividual ? (
+        <div className="space-y-4">
+          {/* Tee-Time Groups Strip for quick "Score Group" access */}
+          <div className="rounded-2xl border border-stone-200 bg-white shadow-xs overflow-hidden">
+            <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
+              <span className="font-bold text-xs uppercase tracking-wider text-stone-600">
+                Tee-Time Groups ({summary.groups.length})
+              </span>
+              <span className="text-[11px] text-stone-500">Tap Score Group to enter scores</span>
+            </div>
+            <div className="divide-y divide-stone-100">
+              {summary.groups.map((grp, gIdx) => {
+                const rawGroup = groups.find((g) => g.id === grp.id) || groups[gIdx];
+                return (
+                  <div
+                    key={grp.id || gIdx}
+                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-stone-800">
+                          {grp.name || `Group ${gIdx + 1}`}
+                        </span>
+                        {grp.teeTime && (
+                          <span className="inline-flex items-center gap-1 text-xs text-stone-500 bg-stone-50 px-2 py-0.5 rounded-full border border-stone-200">
+                            <Clock className="w-3 h-3" /> {grp.teeTime}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-stone-500 mt-0.5 truncate">
+                        {(grp.memberIds || []).length > 0
+                          ? grp.memberIds.map((pid) => playersById[pid]?.name || 'Unknown').join(' · ')
+                          : 'No golfers assigned'}
+                      </div>
+                    </div>
+                    {typeof onSelectGroupForScoring === 'function' && rawGroup && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectGroupForScoring(rawGroup)}
+                        className={`inline-flex items-center gap-1 text-xs font-semibold ${theme.softBtn} px-2.5 py-1 rounded-lg shrink-0`}
+                      >
+                        <Flag className="w-3 h-3" /> Score Group
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Live Individual Field Leaderboard */}
+          <div className="space-y-2.5">
+            {(summary.fieldStandings || []).map((st, idx) => {
+              const expandKey = `field-${st.playerId || idx}`;
+              const isExpanded = Boolean(expandedMatches[expandKey]);
+              const teamObj = st.teamId ? teamsById[st.teamId] : null;
+              const toPar = useNet ? st.netToPar : st.grossToPar;
+              const badgeStyle =
+                st.holesPlayed === 0
+                  ? { backgroundColor: '#f5f5f4', color: '#57534e' }
+                  : activeFormat.isStableford
+                  ? st.rankNum === 1
+                    ? { backgroundColor: '#b45309', color: '#ffffff' }
+                    : { backgroundColor: '#fef3c7', color: '#92400e' }
+                  : toPar < 0
+                  ? { backgroundColor: '#b91c1c', color: '#ffffff' }
+                  : toPar === 0
+                  ? { backgroundColor: '#292524', color: '#ffffff' }
+                  : { backgroundColor: '#e7e5e4', color: '#292524' };
+
+              return (
+                <div
+                  key={expandKey}
+                  className={`rounded-2xl border bg-white shadow-xs overflow-hidden ${
+                    st.rankNum === 1 && st.holesPlayed > 0 ? theme.primaryBorder : 'border-stone-200'
+                  }`}
+                >
+                  <div className="p-3.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpandMatch(expandKey)}
+                      className="w-full text-left"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <span className="w-6 h-6 rounded-full bg-stone-50 border border-stone-200 text-xs font-extrabold text-stone-700 inline-flex items-center justify-center shrink-0">
+                            {st.rankLabel}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {teamObj && (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: teamObj.color || '#065f46' }}
+                                />
+                              )}
+                              <span className="font-bold text-sm text-stone-900 truncate">
+                                {st.name}
+                              </span>
+                              <span className="text-[11px] text-stone-400">
+                                ({useNet ? `CH ${st.courseHcp}` : 'Gross'})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-stone-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                              {st.groupName && <span>{st.groupName}</span>}
+                              {st.groupName && <span>·</span>}
+                              <span>
+                                {st.holesPlayed === 0
+                                  ? 'Not started'
+                                  : st.isComplete
+                                  ? 'Final (18)'
+                                  : `Thru ${st.holesPlayed}`}
+                              </span>
+                              {st.holesPlayed > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <span>
+                                    Gross {st.grossTotal} ({formatToPar(st.grossToPar)})
+                                  </span>
+                                  {useNet && (
+                                    <>
+                                      <span>·</span>
+                                      <span>
+                                        Net {st.netTotal} ({formatToPar(st.netToPar)})
+                                      </span>
+                                    </>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className="px-2.5 py-1 rounded-lg text-xs font-extrabold tabular-nums min-w-[54px] text-center"
+                            style={badgeStyle}
+                          >
+                            {st.holesPlayed === 0
+                              ? '–'
+                              : activeFormat.isStableford
+                              ? `${st.stablefordPoints} pts`
+                              : formatToPar(toPar)}
+                          </span>
+                          {isExpanded ? (
+                            <ChevronUp className="w-4 h-4 text-stone-400" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-stone-400" />
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="mt-3 pt-3 border-t border-stone-100 space-y-2">
+                        {[0, 9].map((startIdx) => (
+                          <div key={startIdx} className="overflow-x-auto">
+                            <table className="w-full text-center text-[11px] border-collapse">
+                              <thead>
+                                <tr className="bg-stone-100 text-stone-600">
+                                  <th className="py-1 px-1.5 text-left font-semibold w-14">
+                                    {startIdx === 0 ? 'Front' : 'Back'}
+                                  </th>
+                                  {st.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    <th key={h.holeNumber} className="py-1 px-1 font-semibold">
+                                      {h.holeNumber}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-stone-100">
+                                <tr className="text-stone-400">
+                                  <td className="py-1 px-1.5 text-left">Par</td>
+                                  {st.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    <td key={h.holeNumber} className="py-1 px-1">
+                                      {h.par}
+                                    </td>
+                                  ))}
+                                </tr>
+                                <tr>
+                                  <td className="py-1 px-1.5 text-left font-semibold text-stone-700">Gross</td>
+                                  {st.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    <td key={h.holeNumber} className="py-1 px-1 tabular-nums text-stone-800">
+                                      {h.gross ?? '-'}
+                                    </td>
+                                  ))}
+                                </tr>
+                                {useNet && (
+                                  <tr className="bg-stone-50/70">
+                                    <td className={`py-1 px-1.5 text-left font-bold ${theme.primaryText}`}>Net</td>
+                                    {st.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                      <td
+                                        key={h.holeNumber}
+                                        className={`py-1 px-1 tabular-nums font-bold ${
+                                          h.net !== null && h.net < h.par ? 'text-red-700' : theme.primaryText
+                                        }`}
+                                      >
+                                        {h.net ?? '-'}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                )}
+                                {activeFormat.isStableford && (
+                                  <tr className="bg-amber-50/70">
+                                    <td className="py-1 px-1.5 text-left font-bold text-amber-900">Pts</td>
+                                    {st.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                      <td
+                                        key={h.holeNumber}
+                                        className={`py-1 px-1 tabular-nums font-bold ${
+                                          h.stablefordPoints >= 3
+                                            ? 'text-emerald-700'
+                                            : h.stablefordPoints === 0
+                                            ? 'text-stone-400'
+                                            : 'text-amber-900'
+                                        }`}
+                                      >
+                                        {h.stablefordPoints ?? '-'}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       ) : (
         <div className="space-y-3">
           {summary.groups.map((group, gIdx) => (
@@ -1417,15 +1696,37 @@ export default function RoundMatches({
                   const sideBTeam = resolveSideTeam(res.sideB, res.sideBTeamId, teamB);
 
                   const sideAScrambleHcp = activeFormat.isScramble
-                    ? getScrambleTeamHandicap(res.sideA.map((pid) => getPlayerCH(playersById[pid])))
+                    ? getTeamFormatHandicap(
+                        res.sideA.map((pid) => getPlayerCH(playersById[pid])),
+                        activeFormat.id
+                      )
                     : null;
                   const sideBScrambleHcp = activeFormat.isScramble
-                    ? getScrambleTeamHandicap(res.sideB.map((pid) => getPlayerCH(playersById[pid])))
+                    ? getTeamFormatHandicap(
+                        res.sideB.map((pid) => getPlayerCH(playersById[pid])),
+                        activeFormat.id
+                      )
                     : null;
 
+                  const sideANamesShort = res.sideA
+                    .map((pid) => (playersById[pid]?.name || '').split(' ')[0])
+                    .filter(Boolean)
+                    .join(' & ');
+                  const sideBNamesShort = res.sideB
+                    .map((pid) => (playersById[pid]?.name || '').split(' ')[0])
+                    .filter(Boolean)
+                    .join(' & ');
+
+                  const sideALabelDisplay = activeFormat.isSixes
+                    ? sideANamesShort || 'Pair A'
+                    : sideATeam.name;
+                  const sideBLabelDisplay = activeFormat.isSixes
+                    ? sideBNamesShort || 'Pair B'
+                    : sideBTeam.name;
+
                   const displayStatus = res.statusText
-                    .replace(/^A /, `${sideATeam.name} `)
-                    .replace(/^B /, `${sideBTeam.name} `);
+                    .replace(/^A /, `${sideALabelDisplay} `)
+                    .replace(/^B /, `${sideBLabelDisplay} `);
 
                   const badgeStyle =
                     res.holesPlayed === 0
@@ -1436,8 +1737,23 @@ export default function RoundMatches({
                       ? { backgroundColor: sideBTeam.color || '#1e3a8a', color: '#ffffff' }
                       : { backgroundColor: '#fef3c7', color: '#92400e' };
 
+                  const holeSlices =
+                    res.holeResults.length <= 9
+                      ? [{ label: res.segmentLabel || 'Holes', rows: res.holeResults }]
+                      : [
+                          { label: 'Front', rows: res.holeResults.slice(0, 9) },
+                          { label: 'Back', rows: res.holeResults.slice(9, 18) },
+                        ];
+
                   return (
                     <div key={expandKey} className="p-3.5">
+                      {res.segmentLabel && (
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
+                            6-6-6 · {res.segmentLabel}
+                          </span>
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => toggleExpandMatch(expandKey)}
@@ -1466,6 +1782,11 @@ export default function RoundMatches({
                                   </span>
                                 </span>
                               )}
+                              {activeFormat.scoring === 'high_low' && res.holesPlayed > 0 && (
+                                <span className="text-xs font-bold tabular-nums text-stone-700 shrink-0">
+                                  {formatPoints(res.sideAHolePoints)} pts
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex items-center justify-between gap-2 text-sm">
@@ -1487,6 +1808,11 @@ export default function RoundMatches({
                                   <span className="text-stone-500 font-medium">
                                     ({formatToPar(res.sideBToPar)})
                                   </span>
+                                </span>
+                              )}
+                              {activeFormat.scoring === 'high_low' && res.holesPlayed > 0 && (
+                                <span className="text-xs font-bold tabular-nums text-stone-700 shrink-0">
+                                  {formatPoints(res.sideBHolePoints)} pts
                                 </span>
                               )}
                             </div>
@@ -1533,15 +1859,15 @@ export default function RoundMatches({
 
                       {isExpanded && (
                         <div className="mt-3 pt-3 border-t border-stone-100 space-y-2">
-                          {[0, 9].map((startIdx) => (
-                            <div key={startIdx} className="overflow-x-auto">
+                          {holeSlices.map((slice) => (
+                            <div key={slice.label} className="overflow-x-auto">
                               <table className="w-full text-center text-[11px] border-collapse">
                                 <thead>
                                   <tr className="bg-stone-100 text-stone-600">
                                     <th className="py-1 px-1.5 text-left font-semibold w-14">
-                                      {startIdx === 0 ? 'Front' : 'Back'}
+                                      {slice.label}
                                     </th>
-                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    {slice.rows.map((h) => (
                                       <th key={h.holeNumber} className="py-1 px-1 font-semibold">
                                         {h.holeNumber}
                                       </th>
@@ -1551,7 +1877,7 @@ export default function RoundMatches({
                                 <tbody className="divide-y divide-stone-100">
                                   <tr className="text-stone-400">
                                     <td className="py-1 px-1.5 text-left">Par</td>
-                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    {slice.rows.map((h) => (
                                       <td key={h.holeNumber} className="py-1 px-1">
                                         {h.par}
                                       </td>
@@ -1562,9 +1888,9 @@ export default function RoundMatches({
                                       className="py-1 px-1.5 text-left font-bold truncate max-w-[56px]"
                                       style={{ color: sideATeam.color || '#065f46' }}
                                     >
-                                      {sideATeam.name}
+                                      {sideALabelDisplay}
                                     </td>
-                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    {slice.rows.map((h) => (
                                       <td
                                         key={h.holeNumber}
                                         className={`py-1 px-1 tabular-nums ${
@@ -1579,7 +1905,9 @@ export default function RoundMatches({
                                             : undefined
                                         }
                                       >
-                                        {h.sideAScore ?? '-'}
+                                        {activeFormat.scoring === 'high_low' && h.sideAScore !== null
+                                          ? `${h.holeAPts}`
+                                          : h.sideAScore ?? '-'}
                                       </td>
                                     ))}
                                   </tr>
@@ -1588,9 +1916,9 @@ export default function RoundMatches({
                                       className="py-1 px-1.5 text-left font-bold truncate max-w-[56px]"
                                       style={{ color: sideBTeam.color || '#1e3a8a' }}
                                     >
-                                      {sideBTeam.name}
+                                      {sideBLabelDisplay}
                                     </td>
-                                    {res.holeResults.slice(startIdx, startIdx + 9).map((h) => (
+                                    {slice.rows.map((h) => (
                                       <td
                                         key={h.holeNumber}
                                         className={`py-1 px-1 tabular-nums ${
@@ -1605,7 +1933,9 @@ export default function RoundMatches({
                                             : undefined
                                         }
                                       >
-                                        {h.sideBScore ?? '-'}
+                                        {activeFormat.scoring === 'high_low' && h.sideBScore !== null
+                                          ? `${h.holeBPts}`
+                                          : h.sideBScore ?? '-'}
                                       </td>
                                     ))}
                                   </tr>

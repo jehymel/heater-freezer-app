@@ -28,22 +28,14 @@ import {
 } from 'lucide-react';
 import {
   calculateCourseHandicap,
+  getEffectiveIndividualHandicap,
   getFormatById,
-  getScrambleTeamHandicap,
-  getStrokesForHole
+  getStablefordHolePoints,
+  getStrokesForHole,
+  getTeamFormatHandicap
 } from './formats';
 import { DEFAULT_PAR72_HOLES } from './seedData';
 import QuickScorecardChirpModal from './QuickScorecardChirpModal';
-
-const HEAD_TO_HEAD_FORMATS = new Set([
-  'best_ball_match',
-  'best_ball_stroke',
-  'best_ball_captains_choice',
-  'singles_match',
-  'singles_stroke',
-  'match_play',
-  'fourball_match'
-]);
 
 function shortPlayerName(name) {
   const parts = (name || '').trim().split(/\s+/).filter(Boolean);
@@ -536,13 +528,15 @@ export default function ScorecardTab({
     return Boolean(playingAsGroupPlayerIds && pIds.some((id) => playingAsGroupPlayerIds.has(id)));
   };
   const hasRatingSlope = Number(activeCourse?.slope) > 0;
-  const isHeadToHeadRound = HEAD_TO_HEAD_FORMATS.has(activeRound?.format);
+  const activeRoundFormat = getFormatById(activeRound?.format);
+  const isHeadToHeadRound =
+    !activeRoundFormat.isGroupScramble && !activeRoundFormat.isFieldIndividual;
 
   const myRoundGroup = playingAsPlayer
     ? availableGroups.find((g) => g.ids?.includes(playingAsPlayer.playerId))
     : null;
 
-  // Live Head-to-Head Match / Stroke Status cards for the currently visible group / players
+  // Live Head-to-Head Match / Stroke / High-Low / 6-6-6 Status cards for the currently visible group / players
   const visibleMatchStatuses = useMemo(() => {
     if (!isHeadToHeadRound || !activeEvent || !activeRound) return [];
     const groups = Array.isArray(activeRound.groups) ? activeRound.groups : [];
@@ -572,6 +566,8 @@ export default function ScorecardTab({
     const strokesOffLowMan = Boolean(activeRound.strokesOffLowMan);
     const isScramble = format.isScramble;
     const isStrokeMatch = format.scoring === 'stroke';
+    const isHighLow = format.scoring === 'high_low';
+    const isSixes = Boolean(format.isSixes);
 
     const getCourseHcp = (pid) => {
       const rp = rosterById[pid];
@@ -583,11 +579,79 @@ export default function ScorecardTab({
       );
     };
 
+    const getAdjustedHcp = (pid) => getEffectiveIndividualHandicap(getCourseHcp(pid), format.id);
+
     const results = [];
 
     groups.forEach((group, gIdx) => {
       const groupName = group.name || `Group ${gIdx + 1}`;
-      (group.matches || []).forEach((match, mIdx) => {
+      let matchSpecs = [];
+
+      if (isSixes) {
+        const allIds = [];
+        (group.matches || []).forEach((m) => {
+          [...(m.sideA || []), ...(m.sideB || [])].forEach((pid) => {
+            if (pid && !allIds.includes(pid)) allIds.push(pid);
+          });
+        });
+        const holeNum = currentHole?.number || 1;
+        const segIdx = holeNum <= 6 ? 0 : holeNum <= 12 ? 1 : 2;
+        const startIdx = segIdx * 6;
+        const endIdx = startIdx + 5;
+        const segmentLabel =
+          segIdx === 0 ? '6-6-6 · Holes 1–6' : segIdx === 1 ? '6-6-6 · Holes 7–12' : '6-6-6 · Holes 13–18';
+
+        let sideA = [];
+        let sideB = [];
+        if (allIds.length >= 4) {
+          const [p0, p1, p2, p3] = allIds;
+          if (segIdx === 0) {
+            sideA = [p0, p1];
+            sideB = [p2, p3];
+          } else if (segIdx === 1) {
+            sideA = [p0, p2];
+            sideB = [p1, p3];
+          } else {
+            sideA = [p0, p3];
+            sideB = [p1, p2];
+          }
+        } else if (allIds.length === 3) {
+          const [p0, p1, p2] = allIds;
+          if (segIdx === 0) {
+            sideA = [p0, p1];
+            sideB = [p2];
+          } else if (segIdx === 1) {
+            sideA = [p0, p2];
+            sideB = [p1];
+          } else {
+            sideA = [p1, p2];
+            sideB = [p0];
+          }
+        } else if (allIds.length === 2) {
+          sideA = [allIds[0]];
+          sideB = [allIds[1]];
+        }
+        if (sideA.length > 0 && sideB.length > 0) {
+          matchSpecs.push({
+            id: `seg${segIdx + 1}`,
+            sideA,
+            sideB,
+            startIdx,
+            endIdx,
+            segmentLabel
+          });
+        }
+      } else {
+        matchSpecs = (group.matches || []).map((match, mIdx) => ({
+          ...match,
+          id: match.id || mIdx,
+          startIdx: 0,
+          endIdx: 17,
+          segmentLabel: null
+        }));
+      }
+
+      matchSpecs.forEach((match, mIdx) => {
         const sideAIds = (match.sideA || []).filter(Boolean);
         const sideBIds = (match.sideB || []).filter(Boolean);
         if (sideAIds.length === 0 || sideBIds.length === 0) return;
@@ -616,30 +680,104 @@ export default function ScorecardTab({
         const allMatchPids = [...sideAIds, ...sideBIds];
         const lowManHcp =
           strokesOffLowMan && !isScramble && allMatchPids.length > 0
-            ? Math.min(...allMatchPids.map(getCourseHcp))
+            ? Math.min(...allMatchPids.map(getAdjustedHcp))
             : 0;
         const getPlayingHcp = (pid) => {
           if (!useNet) return 0;
-          const ch = getCourseHcp(pid);
-          return strokesOffLowMan ? Math.max(0, ch - lowManHcp) : ch;
+          const adj = getAdjustedHcp(pid);
+          return strokesOffLowMan ? Math.max(0, adj - lowManHcp) : adj;
         };
 
         const sideATeamHcp = isScramble
-          ? getScrambleTeamHandicap(sideAIds.map(getCourseHcp))
+          ? getTeamFormatHandicap(sideAIds.map(getCourseHcp), format.id)
           : 0;
         const sideBTeamHcp = isScramble
-          ? getScrambleTeamHandicap(sideBIds.map(getCourseHcp))
+          ? getTeamFormatHandicap(sideBIds.map(getCourseHcp), format.id)
           : 0;
+
+        const startIdx = match.startIdx ?? 0;
+        const endIdx = match.endIdx ?? 17;
+        const totalMatchHoles = endIdx - startIdx + 1;
 
         let netUp = 0; // positive = Side A leads, negative = Side B leads
         let totalA = 0;
         let totalB = 0;
+        let ptsA = 0;
+        let ptsB = 0;
         let holesPlayed = 0;
         let currentHoleResult = null;
 
-        for (let i = 0; i < 18; i++) {
+        for (let i = startIdx; i <= endIdx; i++) {
           const h = holes[i];
           if (!h) continue;
+
+          if (isHighLow) {
+            const aNets = sideAIds
+              .map((pid) => {
+                const g = getHoleScoreFromMap(
+                  effectiveScoresMap,
+                  activeEvent.id,
+                  activeRound.id,
+                  pid,
+                  h.number
+                );
+                if (g === null) return null;
+                return g - (useNet ? getStrokesForHole(getPlayingHcp(pid), h.si) : 0);
+              })
+              .filter((v) => v !== null)
+              .sort((a, b) => a - b);
+            const bNets = sideBIds
+              .map((pid) => {
+                const g = getHoleScoreFromMap(
+                  effectiveScoresMap,
+                  activeEvent.id,
+                  activeRound.id,
+                  pid,
+                  h.number
+                );
+                if (g === null) return null;
+                return g - (useNet ? getStrokesForHole(getPlayingHcp(pid), h.si) : 0);
+              })
+              .filter((v) => v !== null)
+              .sort((a, b) => a - b);
+
+            if (aNets.length > 0 && bNets.length > 0) {
+              const lowA = aNets[0];
+              const lowB = bNets[0];
+              const highA = aNets[aNets.length - 1];
+              const highB = bNets[bNets.length - 1];
+              let hA = 0;
+              let hB = 0;
+              if (lowA < lowB) hA += 1;
+              else if (lowB < lowA) hB += 1;
+              else {
+                hA += 0.5;
+                hB += 0.5;
+              }
+              if (highA < highB) hA += 1;
+              else if (highB < highA) hB += 1;
+              else {
+                hA += 0.5;
+                hB += 0.5;
+              }
+              holesPlayed += 1;
+              ptsA += hA;
+              ptsB += hB;
+              if (h.number === currentHole?.number) {
+                currentHoleResult = {
+                  isHighLow: true,
+                  winner: hA > hB ? 'A' : hB > hA ? 'B' : 'H',
+                  holeAPts: hA,
+                  holeBPts: hB,
+                  scoreA: lowA,
+                  scoreB: lowB,
+                  highA,
+                  highB
+                };
+              }
+            }
+            continue;
+          }
 
           let scoreA = null;
           let scoreB = null;
@@ -709,25 +847,39 @@ export default function ScorecardTab({
           }
         }
 
-        const holesRemaining = 18 - holesPlayed;
-        const effectiveLeadSigned = isStrokeMatch ? totalB - totalA : netUp;
+        const holesRemaining = totalMatchHoles - holesPlayed;
+        const effectiveLeadSigned = isHighLow
+          ? Number((ptsA - ptsB).toFixed(1))
+          : isStrokeMatch
+          ? totalB - totalA
+          : netUp;
         const lead = Math.abs(effectiveLeadSigned);
-        const isClinched = !isStrokeMatch && holesPlayed > 0 && lead > holesRemaining;
+        const isClinched = !isStrokeMatch && !isHighLow && holesPlayed > 0 && lead > holesRemaining;
         const isFinal =
           holesPlayed > 0 &&
-          (holesPlayed === 18 || isClinched || activeRound.status === 'completed');
+          (holesPlayed === totalMatchHoles || isClinched || activeRound.status === 'completed');
         const isDormie =
-          !isStrokeMatch && !isFinal && holesPlayed > 0 && lead > 0 && lead === holesRemaining;
+          !isStrokeMatch && !isHighLow && !isFinal && holesPlayed > 0 && lead > 0 && lead === holesRemaining;
 
-        let statusText = isStrokeMatch ? 'TIED' : 'ALL SQUARE';
-        let thruText = holesPlayed === 0 ? 'Not started' : `Thru ${holesPlayed}`;
-        let sideATag = isStrokeMatch ? 'EVEN' : 'AS';
-        let sideBTag = isStrokeMatch ? 'EVEN' : 'AS';
+        let statusText = isHighLow ? '0 – 0' : isStrokeMatch ? 'TIED' : 'ALL SQUARE';
+        let thruText =
+          holesPlayed === 0
+            ? 'Not started'
+            : isSixes
+            ? `${holesPlayed}/${totalMatchHoles} played`
+            : `Thru ${holesPlayed}`;
+        let sideATag = isHighLow ? '0 pts' : isStrokeMatch ? 'EVEN' : 'AS';
+        let sideBTag = isHighLow ? '0 pts' : isStrokeMatch ? 'EVEN' : 'AS';
 
         if (holesPlayed === 0) {
-          statusText = isStrokeMatch ? 'TIED' : 'ALL SQUARE';
-          sideATag = isStrokeMatch ? 'EVEN' : 'AS';
-          sideBTag = isStrokeMatch ? 'EVEN' : 'AS';
+          statusText = isHighLow ? '0 – 0' : isStrokeMatch ? 'TIED' : 'ALL SQUARE';
+          sideATag = isHighLow ? '0 pts' : isStrokeMatch ? 'EVEN' : 'AS';
+          sideBTag = isHighLow ? '0 pts' : isStrokeMatch ? 'EVEN' : 'AS';
+        } else if (isHighLow) {
+          if (isFinal) thruText = 'FINAL';
+          statusText = `${ptsA} – ${ptsB}`;
+          sideATag = `${ptsA} pts`;
+          sideBTag = `${ptsB} pts`;
         } else if (isStrokeMatch) {
           if (isFinal) thruText = 'FINAL';
           if (effectiveLeadSigned === 0) {
@@ -775,6 +927,7 @@ export default function ScorecardTab({
         results.push({
           key: `${group.id || gIdx}-${match.id || mIdx}`,
           groupName,
+          segmentLabel: match.segmentLabel || null,
           sideALabel,
           sideBLabel,
           teamA,
@@ -804,6 +957,7 @@ export default function ScorecardTab({
     activeRound,
     activeCourse,
     activeHole,
+    currentHole,
     isCaptainsChoiceRound,
     filteredPairCards,
     filteredScorecardPlayers,
@@ -1476,7 +1630,7 @@ export default function ScorecardTab({
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-bold uppercase tracking-wider text-stone-500 inline-flex items-center gap-1">
                   <Shield className="w-3.5 h-3.5 text-[#C8A24A]" />
-                  {m.groupName} Match Status
+                  {m.segmentLabel ? `${m.groupName} · ${m.segmentLabel}` : `${m.groupName} Match Status`}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {m.isDormie && (
@@ -1582,7 +1736,11 @@ export default function ScorecardTab({
               {m.currentHoleResult && (
                 <div className="pt-1.5 border-t border-stone-100 text-[11px] text-center text-stone-500">
                   Hole {currentHole.number}:{' '}
-                  {m.currentHoleResult.winner === 'H' ? (
+                  {m.currentHoleResult.isHighLow ? (
+                    <span className="font-semibold text-stone-700">
+                      High-Low {m.currentHoleResult.holeAPts}–{m.currentHoleResult.holeBPts} pts (Low {m.currentHoleResult.scoreA} vs {m.currentHoleResult.scoreB} · High {m.currentHoleResult.highA} vs {m.currentHoleResult.highB})
+                    </span>
+                  ) : m.currentHoleResult.winner === 'H' ? (
                     <span className="font-semibold text-stone-700">
                       Halved (Net {m.currentHoleResult.scoreA})
                     </span>
@@ -1632,8 +1790,20 @@ export default function ScorecardTab({
               ? Number(activeRound?.scrambleGroupSize) === 2
                 ? '2-Person Scramble · 2 Cards / Group'
                 : 'Group Scramble · 1 Card / Group'
+              : activeRoundFormat.teamHcpRule === 'alt_shot'
+              ? 'Alt Shot · 50% Team HCP'
+              : activeRoundFormat.teamHcpRule === 'pinehurst'
+              ? 'Pinehurst · 60/40 Team HCP'
               : isCaptainsChoiceRound
-              ? 'Team Only · 2 Pair Cards'
+              ? `${activeRoundFormat.shortLabel} · 2 Pair Cards`
+              : activeRoundFormat.isShamble
+              ? 'Shamble · 80% HCP Allowance'
+              : activeRoundFormat.isStableford
+              ? 'Stableford · Net Points (0–5)'
+              : activeRoundFormat.isSixes
+              ? '6-6-6 Sixes · Partners Swap 7 & 13'
+              : activeRoundFormat.scoring === 'high_low'
+              ? 'High-Low · 2 Pts / Hole'
               : 'Auto-saves live'}
           </span>
         )}
@@ -1697,14 +1867,14 @@ export default function ScorecardTab({
               <div className="font-bold text-stone-900">
                 {isGroupScrambleRound
                   ? 'Set up groups for Group Scramble'
-                  : "Set up pairings for Captain's Choice"}
+                  : `Set up pairings for ${activeRoundFormat.label}`}
               </div>
               <p className="text-xs text-stone-500 mt-1">
                 {isGroupScrambleRound
                   ? Number(activeRound?.scrambleGroupSize) === 2
                     ? '2-Person Scramble plays in foursomes with 2 team cards per group (Low Team Overall · Team Champion only). Build your groups on the Matches tab first.'
                     : 'Group Scramble uses 1 shared scorecard per group (Low Team Overall · Team Champion only). Build your groups on the Matches tab first.'
-                  : "Captain's Choice uses 2 combined pair scorecards per group (Team Cup only). Build your groups on the Matches tab first."}
+                  : `${activeRoundFormat.label} uses 2 combined pair scorecards per group (Team Cup only). Build your groups on the Matches tab first.`}
               </p>
             </div>
             <button
@@ -1854,9 +2024,15 @@ export default function ScorecardTab({
               activeCourse?.parTotal,
               useCourseHandicap
             );
-            const strokes = getStrokesOnHole(courseHcp, currentHole.si);
+            const effHcp = getEffectiveIndividualHandicap(courseHcp, activeRoundFormat.id);
+            const strokes = getStrokesOnHole(effHcp, currentHole.si);
             const net = gross !== null ? gross - strokes : null;
-            const stab = net !== null ? getModifiedStablefordPoints(net, currentHole.par) : null;
+            const stab =
+              net !== null
+                ? activeRoundFormat.isStableford
+                  ? getStablefordHolePoints(net, currentHole.par)
+                  : getModifiedStablefordPoints(net, currentHole.par)
+                : null;
             const team = (activeEvent.teams || []).find((t) => t.id === rp.teamId);
             const stats = calculatePlayerRoundStats(
               rp,
@@ -1866,6 +2042,22 @@ export default function ScorecardTab({
               effectiveScoresMap,
               useCourseHandicap
             );
+            let roundStablefordTotal = 0;
+            if (activeRoundFormat.isStableford) {
+              holesList.forEach((h) => {
+                const g = getHoleScoreFromMap(
+                  effectiveScoresMap,
+                  activeEvent.id,
+                  activeRound.id,
+                  rp.playerId,
+                  h.number
+                );
+                if (g !== null) {
+                  const s = activeRound?.useNet !== false ? getStrokesOnHole(effHcp, h.si) : 0;
+                  roundStablefordTotal += getStablefordHolePoints(g - s, h.par);
+                }
+              });
+            }
             const term = getScoreTerm(gross, currentHole.par);
             const playerRemoteEdit =
               remoteHoleEdits[`${activeRound.id}__${rp.playerId}__h${currentHole.number}`] || null;
@@ -1895,7 +2087,9 @@ export default function ScorecardTab({
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-stone-500">
                     <span>
-                      {useCourseHandicap && hasRatingSlope
+                      {activeRoundFormat.isShamble
+                        ? `80% HCP ${effHcp} (CH ${courseHcp})`
+                        : useCourseHandicap && hasRatingSlope
                         ? `CH ${courseHcp} (HI ${rp.handicap})`
                         : `HCP ${courseHcp}`}
                     </span>
@@ -1906,8 +2100,16 @@ export default function ScorecardTab({
                     {stab !== null && (
                       <>
                         <span>•</span>
-                        <span className="font-semibold text-amber-800">
-                          {stab > 0 ? `+${stab}` : stab} pts
+                        <span
+                          className={`font-bold ${
+                            activeRoundFormat.isStableford
+                              ? 'px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200'
+                              : 'text-amber-800'
+                          }`}
+                        >
+                          {activeRoundFormat.isStableford
+                            ? `${stab} Stb pts`
+                            : `${stab > 0 ? `+${stab}` : stab} pts`}
                         </span>
                       </>
                     )}
@@ -1926,7 +2128,9 @@ export default function ScorecardTab({
                     )}
                   </div>
                   <div className="text-[11px] text-stone-400 mt-1">
-                    Thru {stats.thru}: Gross {stats.grossTotal || '–'} ({formatToPar(stats.grossToPar)}) • Net {stats.netTotal || '–'} ({formatToPar(stats.netToPar)})
+                    {activeRoundFormat.isStableford
+                      ? `Thru ${stats.thru}: ${roundStablefordTotal} Stableford pts • Gross ${stats.grossTotal || '–'} • Net ${stats.netTotal || '–'}`
+                      : `Thru ${stats.thru}: Gross ${stats.grossTotal || '–'} (${formatToPar(stats.grossToPar)}) • Net ${stats.netTotal || '–'} (${formatToPar(stats.netToPar)})`}
                   </div>
                 </div>
 

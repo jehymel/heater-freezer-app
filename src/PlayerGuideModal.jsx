@@ -344,14 +344,14 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
               </PhoneMockFrame>
             </section>
 
-            {/* 04. Formats & Group Scramble */}
+            {/* 04. Matches, Tee Times & 14 Formats */}
             <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3.5 break-inside-avoid">
               <div className="space-y-1">
                 <h3 className="font-serif font-extrabold text-base text-stone-900">
-                  04. Matches, Tee Times &amp; Scramble
+                  04. Matches, Tee Times &amp; 14 Formats
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Groups never shuffle mid-round. Supports 2v2 Match/Stroke, 1v1 Singles, Captain&apos;s Choice, and <strong className="text-stone-900">2, 3, or 4-Person Group Scramble</strong>.
+                  Supports <strong className="text-stone-900">14 formats</strong>: Best Ball, 1v1 Singles, 2v2 &amp; Group Scramble, <strong className="text-stone-900">Alt Shot, Pinehurst, Shamble, High-Low, 6-6-6 Sixes, Field Stroke &amp; Stableford</strong>.
                 </p>
               </div>
 
@@ -361,29 +361,29 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
                     <span className="font-extrabold text-stone-900 flex items-center gap-1">
                       <Users className="w-3 h-3 text-[#8B1E24]" /> Group 1 · 8:20 AM
                     </span>
-                    <span className="text-stone-500 font-semibold">2-Person Scramble</span>
+                    <span className="text-stone-500 font-semibold">6-6-6 · Holes 7–12</span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                     <div className="bg-[#FAF7F2] rounded-lg p-2 border border-stone-200">
-                      <div className="font-extrabold text-stone-900">Mike &amp; Chris</div>
-                      <div className="text-stone-500 mt-0.5">Net <strong className="text-[#8B1E24]">-5</strong> · 1st Overall</div>
+                      <div className="font-extrabold text-stone-900">Mike &amp; Dave</div>
+                      <div className="text-stone-500 mt-0.5"><strong className="text-[#8B1E24]">1 UP</strong> · Thru 4</div>
                     </div>
                     <div className="bg-[#FAF7F2] rounded-lg p-2 border border-stone-200">
-                      <div className="font-extrabold text-stone-900">Dave &amp; Pat</div>
-                      <div className="text-stone-500 mt-0.5">Net <strong className="text-stone-800">-3</strong> · T3 Overall</div>
+                      <div className="font-extrabold text-stone-900">Chris &amp; Pat</div>
+                      <div className="text-stone-500 mt-0.5"><strong className="text-stone-800">1 DN</strong> · Swaps #13</div>
                     </div>
                   </div>
                   <div className="text-[10px] text-stone-500 flex items-center justify-between pt-1 border-t border-stone-100">
-                    <span>Foursome plays together · Low Team Overall</span>
+                    <span>Auto-calculates USGA HCP allowances</span>
                     <span className="font-bold text-[#8B1E24]">Score Group →</span>
                   </div>
                 </div>
 
                 <div className="bg-white rounded-lg border border-stone-200 px-2.5 py-2 flex items-center justify-between text-[10px]">
                   <span className="inline-flex items-center gap-1 font-bold text-stone-800">
-                    <Shield className="w-3.5 h-3.5 text-[#C8A24A]" /> Ryder-Style Match Play
+                    <Shield className="w-3.5 h-3.5 text-[#C8A24A]" /> Alt Shot · High-Low · Stableford
                   </span>
-                  <span className="font-extrabold text-[#8B1E24]">Heaters 3 &amp; 2 (Final)</span>
+                  <span className="font-extrabold text-[#8B1E24]">Heaters 3 &amp; 2</span>
                 </div>
               </PhoneMockFrame>
             </section>

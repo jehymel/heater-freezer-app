@@ -475,7 +475,7 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
   }
 
   // =========================================================================
-  // 04. MATCHES, TEE TIMES & SCRAMBLE
+  // 04. MATCHES, TEE TIMES & 14 FORMATS
   // =========================================================================
   {
     const { bx, by, bw } = drawCardShell(
@@ -484,10 +484,10 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
       row2,
       cardW,
       cardH,
-      '04. Matches, Tee Times & Scramble',
+      '04. Matches, Tee Times & 14 Formats',
       [
-        'Groups never shuffle mid-round. Supports 2v2 Match/Stroke,',
-        '1v1 Singles, Captain\'s Choice & 2/3/4-Person Group Scramble.',
+        'Supports 14 formats: Best Ball, 1v1, 2v2/Group Scramble, Alt Shot,',
+        'Pinehurst, Shamble, High-Low, 6-6-6 Sixes, Field Stroke & Stableford.',
       ],
       'Matches Tab'
     );
@@ -501,41 +501,41 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.8);
     setText(doc, COLORS.stone500);
-    doc.text('2-Person Scramble', bx + bw - 8, by + 13, { align: 'right' });
+    doc.text('6-6-6 • Holes 7-12', bx + bw - 8, by + 13, { align: 'right' });
 
     const halfW = (bw - 22) / 2;
     drawRoundedBox(doc, bx + 8, by + 20, halfW, 38, 4, COLORS.cream, COLORS.stone200, 0.6);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     setText(doc, COLORS.stone900);
-    doc.text('Mike & Chris', bx + 14, by + 34);
+    doc.text('Mike & Dave', bx + 14, by + 34);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
     setText(doc, COLORS.burgundy);
-    doc.text('Net -5', bx + 14, by + 48);
+    doc.text('1 UP', bx + 14, by + 48);
     doc.setFont('helvetica', 'normal');
     setText(doc, COLORS.stone500);
-    doc.text('• 1st Overall', bx + 40, by + 48);
+    doc.text('• Thru 4', bx + 36, by + 48);
 
     drawRoundedBox(doc, bx + 14 + halfW, by + 20, halfW, 38, 4, COLORS.cream, COLORS.stone200, 0.6);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     setText(doc, COLORS.stone900);
-    doc.text('Dave & Pat', bx + 20 + halfW, by + 34);
+    doc.text('Chris & Pat', bx + 20 + halfW, by + 34);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
     setText(doc, COLORS.stone900);
-    doc.text('Net -3', bx + 20 + halfW, by + 48);
+    doc.text('1 DN', bx + 20 + halfW, by + 48);
     doc.setFont('helvetica', 'normal');
     setText(doc, COLORS.stone500);
-    doc.text('• T3 Overall', bx + 46 + halfW, by + 48);
+    doc.text('• Swaps #13', bx + 42 + halfW, by + 48);
 
     setDraw(doc, COLORS.stone100);
     doc.line(bx + 8, by + 66, bx + bw - 8, by + 66);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.7);
     setText(doc, COLORS.stone500);
-    doc.text('Foursome plays together • Low Team Overall', bx + 8, by + 78);
+    doc.text('Auto-calculates USGA HCP allowances', bx + 8, by + 78);
     doc.setFont('helvetica', 'bold');
     setText(doc, COLORS.burgundy);
     doc.text('Score Group ->', bx + bw - 8, by + 78, { align: 'right' });
@@ -545,9 +545,9 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
     setText(doc, COLORS.stone900);
-    doc.text('Ryder-Style Match Play', bx + 8, by + 109);
+    doc.text('Alt Shot • High-Low • Stableford', bx + 8, by + 109);
     setText(doc, COLORS.burgundy);
-    doc.text('Heaters 3 & 2 (Final)', bx + bw - 8, by + 109, { align: 'right' });
+    doc.text('Heaters 3 & 2', bx + bw - 8, by + 109, { align: 'right' });
   }
 
   // =========================================================================
