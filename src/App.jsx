@@ -263,6 +263,8 @@ export default function App() {
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [toast, setToast] = useState(null);
   const [mobileHeaderCompact, setMobileHeaderCompact] = useState(false);
+  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
+  const mobileNavRef = useRef(null);
 
   const [commissionerUnlocked, setCommissionerUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -340,6 +342,220 @@ export default function App() {
   useEffect(() => {
     setMobileHeaderCompact(false);
   }, [activeTab]);
+
+  // Prevent iOS Safari / Standalone PWA from stranding `position: fixed; bottom: 0` nav mid-screen
+  // after opening/closing the virtual keyboard, returning from the camera sheet, or resuming the app.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const NON_KEYBOARD_INPUT_TYPES = new Set([
+      'checkbox',
+      'radio',
+      'file',
+      'range',
+      'button',
+      'submit',
+      'reset',
+      'color',
+      'hidden',
+      'image'
+    ]);
+
+    const isEditableElement = (el) => {
+      if (!el || el === document.body || el === document.documentElement) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return !el.disabled && !el.readOnly;
+      if (tag === 'INPUT') {
+        const type = (el.getAttribute('type') || 'text').toLowerCase();
+        return !NON_KEYBOARD_INPUT_TYPES.has(type) && !el.disabled && !el.readOnly;
+      }
+      return Boolean(el.isContentEditable);
+    };
+
+    const isMobileViewport = () => window.innerWidth < 640;
+
+    let closeTimer = null;
+    let touchTimer = null;
+    let reanchorTimers = [];
+
+    const clearReanchorTimers = () => {
+      reanchorTimers.forEach((id) => clearTimeout(id));
+      reanchorTimers = [];
+    };
+
+    const isNavDrifted = () => {
+      const nav = mobileNavRef.current;
+      if (!nav) return false;
+      const vv = window.visualViewport;
+      const isZoomed = vv && vv.scale > 1.05;
+      if (isZoomed) return false;
+      const rect = nav.getBoundingClientRect();
+      if (rect.height <= 0) return false;
+      const targetBottom = vv ? Math.round(vv.height + vv.offsetTop) : window.innerHeight;
+      return (
+        Math.abs(rect.bottom - window.innerHeight) > 8 ||
+        Math.abs(rect.bottom - targetBottom) > 8
+      );
+    };
+
+    const forceReanchorNav = () => {
+      if (!isMobileViewport()) return;
+      const nav = mobileNavRef.current;
+      if (!nav) return;
+
+      const vv = window.visualViewport;
+      const isZoomed = vv && vv.scale > 1.05;
+      const keyboardStillUp =
+        vv && !isZoomed && window.innerHeight - vv.height > 120;
+      if (keyboardStillUp) return;
+
+      // Force WebKit to drop any stale fixed compositing offset synchronously before paint
+      const prevDisplay = nav.style.display;
+      nav.style.display = 'none';
+      void nav.offsetHeight;
+      nav.style.display = prevDisplay;
+      nav.style.bottom = '0px';
+      nav.style.transform = 'translate3d(0, 0, 0)';
+
+      // If WebKit's layout viewport is still stuck (nav floating >8px off the bottom edge),
+      // perform an imperceptible 1px scroll nudge to snap the fixed layer back to the true bottom.
+      if (!isZoomed && (isNavDrifted() || (vv && Math.abs(vv.offsetTop) > 2))) {
+        const y = window.scrollY;
+        window.scrollTo(0, y > 0 ? y - 1 : 1);
+        window.requestAnimationFrame(() => {
+          window.scrollTo(0, y);
+        });
+      }
+    };
+
+    const scheduleReanchor = () => {
+      clearReanchorTimers();
+      window.requestAnimationFrame(forceReanchorNav);
+      reanchorTimers.push(setTimeout(forceReanchorNav, 160));
+      reanchorTimers.push(setTimeout(forceReanchorNav, 420));
+    };
+
+    const syncKeyboardState = () => {
+      if (!isMobileViewport()) {
+        setIsMobileKeyboardOpen(false);
+        return;
+      }
+      const vv = window.visualViewport;
+      const isZoomed = vv && vv.scale > 1.05;
+      const viewportShrunkForKeyboard =
+        Boolean(vv) && !isZoomed && window.innerHeight - vv.height > 130;
+      const editableFocused = isEditableElement(document.activeElement);
+
+      if (editableFocused || viewportShrunkForKeyboard) {
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+        setIsMobileKeyboardOpen(true);
+      } else {
+        setIsMobileKeyboardOpen((prev) => {
+          if (prev) scheduleReanchor();
+          return false;
+        });
+      }
+    };
+
+    const handleFocusIn = (e) => {
+      if (!isMobileViewport()) return;
+      if (isEditableElement(e.target)) {
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+        setIsMobileKeyboardOpen(true);
+      }
+    };
+
+    const handleFocusOut = () => {
+      if (!isMobileViewport()) return;
+      if (closeTimer) clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        closeTimer = null;
+        if (!isEditableElement(document.activeElement)) {
+          setIsMobileKeyboardOpen(false);
+          scheduleReanchor();
+        }
+      }, 120);
+    };
+
+    const handleViewportResize = () => {
+      syncKeyboardState();
+      const vv = window.visualViewport;
+      const isZoomed = vv && vv.scale > 1.05;
+      if (!isZoomed && (!vv || window.innerHeight - vv.height < 100) && !isEditableElement(document.activeElement)) {
+        scheduleReanchor();
+      }
+    };
+
+    const handleViewportScroll = () => {
+      if (!isMobileViewport() || isEditableElement(document.activeElement)) return;
+      if (isNavDrifted()) {
+        scheduleReanchor();
+      }
+    };
+
+    const handleVisibilityOrResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      syncKeyboardState();
+      scheduleReanchor();
+    };
+
+    const handleTouchEnd = () => {
+      if (!isMobileViewport()) return;
+      if (touchTimer) clearTimeout(touchTimer);
+      // Catches cases where an input inside a modal unmounted while focused (no focusout fired)
+      touchTimer = setTimeout(() => {
+        touchTimer = null;
+        if (!isEditableElement(document.activeElement)) {
+          const vv = window.visualViewport;
+          const keyboardStillUp = vv && vv.scale <= 1.05 && window.innerHeight - vv.height > 130;
+          if (!keyboardStillUp) {
+            setIsMobileKeyboardOpen((prev) => {
+              if (prev) scheduleReanchor();
+              return false;
+            });
+            if (isNavDrifted()) {
+              scheduleReanchor();
+            }
+          }
+        }
+      }, 160);
+    };
+
+    document.addEventListener('focusin', handleFocusIn, true);
+    document.addEventListener('focusout', handleFocusOut, true);
+    document.addEventListener('visibilitychange', handleVisibilityOrResume);
+    document.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('pageshow', handleVisibilityOrResume);
+    window.addEventListener('orientationchange', handleVisibilityOrResume);
+    window.addEventListener('resize', handleViewportResize, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', handleViewportResize);
+      window.visualViewport.addEventListener('scroll', handleViewportScroll);
+    }
+
+    return () => {
+      if (closeTimer) clearTimeout(closeTimer);
+      if (touchTimer) clearTimeout(touchTimer);
+      clearReanchorTimers();
+      document.removeEventListener('focusin', handleFocusIn, true);
+      document.removeEventListener('focusout', handleFocusOut, true);
+      document.removeEventListener('visibilitychange', handleVisibilityOrResume);
+      document.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('pageshow', handleVisibilityOrResume);
+      window.removeEventListener('orientationchange', handleVisibilityOrResume);
+      window.removeEventListener('resize', handleViewportResize);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', handleViewportResize);
+        window.visualViewport.removeEventListener('scroll', handleViewportScroll);
+      }
+    };
+  }, []);
 
   // 1. Firebase Auth
   useEffect(() => {
@@ -3318,7 +3534,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen ${theme.surfaceBg} text-[#1C2421] ${
+      className={`min-h-screen min-h-[100dvh] ${theme.surfaceBg} text-[#1C2421] ${
         activeTab === 'scorecard'
           ? 'pb-[calc(7.5rem+env(safe-area-inset-bottom))]'
           : 'pb-[calc(6rem+env(safe-area-inset-bottom))]'
@@ -4021,26 +4237,32 @@ export default function App() {
       </main>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className={`sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`} style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-        <div className={`grid ${isSpectator ? 'grid-cols-3' : 'grid-cols-5'} h-16`}>
-          {navTabs.map((t) => {
-            const Icon = t.icon;
-            const act = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setActiveTab(t.id)}
-                className={`flex flex-col items-center justify-center gap-1 transition-colors ${
-                  act ? `${theme.accentText} bg-white/10` : 'text-white/70'
-                }`}
-              >
-                <Icon className={`w-5 h-5 ${act ? 'stroke-[2.5]' : ''}`} />
-                <span className="text-[10px] font-bold">{t.mobileLabel || t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {!isMobileKeyboardOpen && (
+        <nav
+          ref={mobileNavRef}
+          className={`mobile-bottom-nav sm:hidden fixed bottom-0 inset-x-0 z-40 ${theme.navBg} text-white border-t-2 ${theme.headerBorder} shadow-2xl`}
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <div className={`grid ${isSpectator ? 'grid-cols-3' : 'grid-cols-5'} h-16`}>
+            {navTabs.map((t) => {
+              const Icon = t.icon;
+              const act = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`flex flex-col items-center justify-center gap-1 transition-colors ${
+                    act ? `${theme.accentText} bg-white/10` : 'text-white/70'
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 ${act ? 'stroke-[2.5]' : ''}`} />
+                  <span className="text-[10px] font-bold">{t.mobileLabel || t.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {/* MODALS */}
       <AppModals
