@@ -1344,15 +1344,15 @@ export default function SetupTab({
                         : 'bg-stone-50/70'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="flex items-center gap-2.5 cursor-pointer min-w-[140px]">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
                         <input
                           type="checkbox"
                           checked={Boolean(entry)}
                           onChange={() => handleTogglePlayerInEvent(mp)}
-                          className={`w-4 h-4 ${theme.primaryAccent}`}
+                          className={`w-4 h-4 shrink-0 ${theme.primaryAccent}`}
                         />
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-bold text-sm text-stone-900">{mp.name}</span>
                             {entry && isVerified && (
@@ -1374,7 +1374,7 @@ export default function SetupTab({
                                 </span>
                               )}
                           </div>
-                          <div className="text-[11px] text-stone-400">
+                          <div className="text-[11px] text-stone-400 truncate">
                             Default Index {mp.defaultHandicap}
                             {displayGhin ? ` · GHIN #${displayGhin}` : ''}
                           </div>
@@ -1382,8 +1382,8 @@ export default function SetupTab({
                       </label>
 
                       {entry && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="flex items-center gap-1 text-xs">
+                        <div className="flex items-center gap-2 pl-6 sm:pl-0 shrink-0">
+                          <div className="flex items-center gap-1.5 text-xs shrink-0">
                             <span className="text-stone-500">Index:</span>
                             <input
                               type="number"
@@ -1392,7 +1392,7 @@ export default function SetupTab({
                               onChange={(e) =>
                                 handleUpdateRosterPlayer(mp.id, { handicap: Number(e.target.value) })
                               }
-                              className="w-16 px-2 py-1 border border-stone-300 rounded-lg text-center font-bold"
+                              className="w-16 px-2 py-1 border border-stone-300 rounded-lg text-center font-bold bg-white tabular-nums"
                             />
                           </div>
 
@@ -1402,7 +1402,7 @@ export default function SetupTab({
                               onChange={(e) =>
                                 handleUpdateRosterPlayer(mp.id, { teamId: e.target.value })
                               }
-                              className="px-2 py-1 text-xs border border-stone-300 rounded-lg bg-white"
+                              className="flex-1 sm:flex-none min-w-0 px-2 py-1 text-xs border border-stone-300 rounded-lg bg-white"
                             >
                               {(activeEvent.teams || []).map((t) => (
                                 <option key={t.id} value={t.id}>
@@ -1506,9 +1506,12 @@ export default function SetupTab({
 
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden">
               {masterPlayers.map((mp) => (
-                <div key={mp.id} className="p-3 flex flex-wrap items-center justify-between gap-2 bg-white">
-                  <div>
-                    <div className="font-bold text-sm text-stone-900">
+                <div
+                  key={mp.id}
+                  className="p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 bg-white"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-sm text-stone-900 truncate">
                       {mp.name}{' '}
                       {mp.nickname && (
                         <span className="text-xs font-normal text-stone-500">
@@ -1516,41 +1519,52 @@ export default function SetupTab({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-stone-500">
+                    <div className="text-xs text-stone-500 truncate">
                       Default Index: {mp.defaultHandicap}
                       {mp.ghinNumber ? ` · GHIN #${mp.ghinNumber}` : ''}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={16}
-                      placeholder="GHIN #"
-                      defaultValue={mp.ghinNumber || ''}
-                      key={`ghin_${mp.id}_${mp.ghinNumber || ''}`}
-                      onBlur={(e) => {
-                        const clean = sanitizeGhinNumber(e.target.value);
-                        if (clean !== (mp.ghinNumber || '')) {
-                          handleUpdateMasterPlayer(mp.id, { ghinNumber: clean });
+                  <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+                    <div className="flex-1 sm:flex-none sm:w-32 flex items-center rounded-lg border border-stone-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-stone-300">
+                      <span className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-stone-400 bg-stone-50 border-r border-stone-200 shrink-0">
+                        GHIN
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={16}
+                        placeholder="Optional"
+                        defaultValue={mp.ghinNumber || ''}
+                        key={`ghin_${mp.id}_${mp.ghinNumber || ''}`}
+                        onBlur={(e) => {
+                          const clean = sanitizeGhinNumber(e.target.value);
+                          if (clean !== (mp.ghinNumber || '')) {
+                            handleUpdateMasterPlayer(mp.id, { ghinNumber: clean });
+                          }
+                        }}
+                        className="w-full min-w-0 px-2 py-1.5 text-xs font-semibold text-stone-900 text-center focus:outline-none placeholder:text-stone-400 tabular-nums"
+                        title="Optional GHIN Number"
+                      />
+                    </div>
+                    <div className="w-24 sm:w-24 shrink-0 flex items-center rounded-lg border border-stone-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-stone-300">
+                      <span className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-stone-400 bg-stone-50 border-r border-stone-200 shrink-0">
+                        Idx
+                      </span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={mp.defaultHandicap}
+                        onChange={(e) =>
+                          handleUpdateMasterPlayer(mp.id, { defaultHandicap: Number(e.target.value) })
                         }
-                      }}
-                      className="w-24 px-2 py-1 text-xs font-semibold border border-stone-300 rounded-lg text-center placeholder:text-stone-400"
-                      title="Optional GHIN Number"
-                    />
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={mp.defaultHandicap}
-                      onChange={(e) =>
-                        handleUpdateMasterPlayer(mp.id, { defaultHandicap: Number(e.target.value) })
-                      }
-                      className="w-16 px-2 py-1 text-xs font-bold border border-stone-300 rounded-lg text-center"
-                      title="Default Handicap Index"
-                    />
+                        className="w-full min-w-0 px-1.5 py-1.5 text-xs font-bold text-stone-900 text-center focus:outline-none tabular-nums"
+                        title="Default Handicap Index"
+                      />
+                    </div>
                     <button
+                      type="button"
                       onClick={() => handleDeleteMasterPlayer(mp.id)}
-                      className="p-1.5 text-stone-400 hover:text-red-700 rounded-lg hover:bg-red-50"
+                      className="p-1.5 text-stone-400 hover:text-red-700 rounded-lg hover:bg-red-50 shrink-0"
                       title="Delete Player"
                     >
                       <Trash2 className="w-4 h-4" />
