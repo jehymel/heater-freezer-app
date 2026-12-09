@@ -2483,12 +2483,22 @@ export default function App() {
 
   const handlePostTrashTalk = async ({ body, photoDataUrl = null, roundId, roundName }) => {
     const cleanBody = (body || '').trim();
-    const validPhoto =
-      typeof photoDataUrl === 'string' &&
-      /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoDataUrl) &&
-      photoDataUrl.length <= 560000
+    const rawPhotoUrl =
+      typeof photoDataUrl === 'string'
         ? photoDataUrl
+        : typeof photoDataUrl?.dataUrl === 'string'
+        ? photoDataUrl.dataUrl
         : null;
+    const validPhoto =
+      rawPhotoUrl &&
+      /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(rawPhotoUrl) &&
+      rawPhotoUrl.length <= 560000
+        ? rawPhotoUrl
+        : null;
+    if (photoDataUrl && !validPhoto) {
+      showToast('Photo could not be uploaded — please try again.', 'error');
+      return false;
+    }
     if (!user || !activeEvent || !playingAsPlayer || (!cleanBody && !validPhoto)) return false;
     const id = `tt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const playerTeam = (activeEvent.teams || []).find((t) => t.id === playingAsPlayer.teamId);

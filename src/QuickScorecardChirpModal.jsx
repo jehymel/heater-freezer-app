@@ -40,18 +40,24 @@ export default function QuickScorecardChirpModal({
   const hasContent = Boolean(body.trim() || photoDataUrl);
 
   const handlePhotoChange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
     setPhotoError('');
     setPhotoBusy(true);
     try {
       const compressed = await compressPhotoForFirestore(file);
-      setPhotoDataUrl(compressed);
+      const nextDataUrl =
+        typeof compressed === 'string' ? compressed : compressed?.dataUrl || null;
+      if (!nextDataUrl) {
+        throw new Error('Could not process that photo.');
+      }
+      setPhotoDataUrl(nextDataUrl);
     } catch (err) {
       setPhotoError(err?.message || 'Could not process that photo.');
     } finally {
       setPhotoBusy(false);
+      if (inputEl) inputEl.value = '';
     }
   };
 
@@ -210,26 +216,26 @@ export default function QuickScorecardChirpModal({
 
               {/* Actions row */}
               <div className="flex items-center justify-between gap-2 pt-1">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={photoBusy || submitting}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 transition-colors disabled:opacity-50"
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 transition-colors cursor-pointer select-none ${
+                    photoBusy || submitting ? 'opacity-50 pointer-events-none' : ''
+                  }`}
                 >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    disabled={photoBusy || submitting}
+                    onChange={handlePhotoChange}
+                    className="sr-only"
+                  />
                   {photoBusy ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Camera className="w-4 h-4" />
                   )}
-                  {photoDataUrl ? 'Change Photo' : 'Snap / Add Photo'}
-                </button>
+                  {photoBusy ? 'Processing...' : photoDataUrl ? 'Change Photo' : 'Snap / Add Photo'}
+                </label>
 
                 <button
                   type="submit"

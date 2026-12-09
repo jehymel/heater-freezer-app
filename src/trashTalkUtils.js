@@ -118,71 +118,144 @@ export function buildCloseoutAutoAlert({ winnersLabel, losersLabel, marginText }
 
 /**
  * Resizes and compresses a user-selected image File into a crisp JPEG data URL safely under Firestore's 1MB doc limit.
+ * Uses Object URLs (not huge base64 FileReader strings) + canvas cleanup for reliable iPhone / iOS PWA camera captures.
  */
-export function compressPhotoForFirestore(file, maxDimension = 960) {
-  return new Promise((resolve, reject) => {
-    if (!file || !file.type?.startsWith('image/')) {
-      reject(new Error('Please select a valid image file.'));
-      return;
-    }
+export async function compressPhotoForFirestore(file, maxDimension = 960) {
+  if (!file) {
+    throw new Error('No photo selected.');
+  }
+  const isLikelyImage =
+    !file.type ||
+    file.type.startsWith('image/') ||
+    /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name || '');
+  if (!isLikelyImage) {
+    throw new Error('Please select a valid image file.');
+  }
 
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read photo file.'));
-    reader.onload = () => {
+  const loadWithObjectUrl = () =>
+    new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
       const img = new Image();
-      img.onerror = () => reject(new Error('Could not decode photo.'));
       img.onload = () => {
-        let width = img.naturalWidth || img.width;
-        let height = img.naturalHeight || img.height;
-        if (width > maxDimension || height > maxDimension) {
-          if (width >= height) {
-            height = Math.max(1, Math.round((height * maxDimension) / width));
-            width = maxDimension;
-          } else {
-            width = Math.max(1, Math.round((width * maxDimension) / height));
-            height = maxDimension;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas not supported.'));
-          return;
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-
-        const qualities = [0.74, 0.62, 0.5, 0.38];
-        let dataUrl = '';
-        for (const q of qualities) {
-          dataUrl = canvas.toDataURL('image/jpeg', q);
-          if (dataUrl.length <= 360000) break; // ~270 KB binary, well within Firestore doc limit
-        }
-
-        if (dataUrl.length > 520000) {
-          // Final fallback resize to 640px
-          const scale = 640 / Math.max(width, height);
-          canvas.width = Math.max(1, Math.round(width * scale));
-          canvas.height = Math.max(1, Math.round(height * scale));
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          dataUrl = canvas.toDataURL('image/jpeg', 0.55);
-        }
-
         resolve({
-          dataUrl,
-          width: canvas.width,
-          height: canvas.height,
-          sizeKB: Math.round((dataUrl.length * 0.75) / 1024)
+          source: img,
+          width: img.naturalWidth || img.width,
+          height: img.naturalHeight || img.height,
+          cleanup: () => URL.revokeObjectURL(objectUrl)
         });
       };
-      img.src = reader.result;
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Could not decode photo via object URL.'));
+      };
+      img.src = objectUrl;
+    });
+
+  const loadWithDataUrl = () =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read photo file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          resolve({
+            source: img,
+            width: img.naturalWidth || img.width,
+            height: img.naturalHeight || img.height,
+            cleanup: () => {}
+          });
+        };
+        img.onerror = () => reject(new Error('Could not decode photo.'));
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+  let loaded = null;
+  try {
+    loaded = await loadWithObjectUrl();
+  } catch {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file);
+        loaded = {
+          source: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          cleanup: () => {
+            try {
+              bitmap.close?.();
+            } catch {
+              // ignore
+            }
+          }
+        };
+      } catch {
+        loaded = await loadWithDataUrl();
+      }
+    } else {
+      loaded = await loadWithDataUrl();
+    }
+  }
+
+  const encodeAtDimension = (targetMax) => {
+    let width = loaded.width || targetMax;
+    let height = loaded.height || targetMax;
+    if (width > targetMax || height > targetMax) {
+      if (width >= height) {
+        height = Math.max(1, Math.round((height * targetMax) / width));
+        width = targetMax;
+      } else {
+        width = Math.max(1, Math.round((width * targetMax) / height));
+        height = targetMax;
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas not supported on this device.');
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(loaded.source, 0, 0, width, height);
+
+    const qualities = [0.74, 0.62, 0.5, 0.38];
+    let dataUrl = '';
+    for (const q of qualities) {
+      dataUrl = canvas.toDataURL('image/jpeg', q);
+      if (dataUrl.startsWith('data:image/jpeg;base64,') && dataUrl.length <= 360000) break;
+    }
+
+    const finalW = canvas.width;
+    const finalH = canvas.height;
+    // Free iOS Safari canvas backing store immediately
+    canvas.width = 0;
+    canvas.height = 0;
+
+    return { dataUrl, width: finalW, height: finalH };
+  };
+
+  try {
+    let result = encodeAtDimension(maxDimension);
+    if (!result.dataUrl.startsWith('data:image/jpeg;base64,') || result.dataUrl.length > 520000) {
+      result = encodeAtDimension(640);
+    }
+    if (!result.dataUrl.startsWith('data:image/jpeg;base64,')) {
+      throw new Error('Could not compress that photo on this device. Try taking a slightly smaller photo.');
+    }
+
+    return {
+      dataUrl: result.dataUrl,
+      width: result.width,
+      height: result.height,
+      sizeKB: Math.round((result.dataUrl.length * 0.75) / 1024)
     };
-    reader.readAsDataURL(file);
-  });
+  } finally {
+    loaded?.cleanup?.();
+  }
 }
 
 function formatSigned(val) {

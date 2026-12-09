@@ -43,29 +43,50 @@ import {
 
 function compressImageToBase64(file, maxDim = 1600, quality = 0.82) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Unsupported image format.'));
-      img.onload = () => {
-        let { width, height } = img;
+    const drawAndResolve = (img, cleanup) => {
+      try {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
         if (width > maxDim || height > maxDim) {
           const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
         }
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas not supported.');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        canvas.width = 0;
+        canvas.height = 0;
+        cleanup?.();
         resolve({ base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' });
-      };
-      img.src = reader.result;
+      } catch (err) {
+        cleanup?.();
+        reject(err);
+      }
     };
-    reader.readAsDataURL(file);
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => drawAndResolve(img, () => URL.revokeObjectURL(objectUrl));
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.onload = () => {
+        const fallbackImg = new Image();
+        fallbackImg.onerror = () => reject(new Error('Unsupported image format.'));
+        fallbackImg.onload = () => drawAndResolve(fallbackImg);
+        fallbackImg.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    };
+    img.src = objectUrl;
   });
 }
 
@@ -1556,19 +1577,19 @@ export default function SetupTab({
                   Imports all tee boxes, Course Ratings, Slopes, 18-hole yardages, pars, and handicaps at once.
                 </p>
               </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleScorecardFile}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={isScanning}
-                onClick={() => fileInputRef.current?.click()}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white hover:opacity-95 disabled:opacity-60`}
+              <label
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${theme.headerBg} text-white hover:opacity-95 cursor-pointer select-none ${
+                  isScanning ? 'opacity-60 pointer-events-none' : ''
+                }`}
               >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  disabled={isScanning}
+                  onChange={handleScorecardFile}
+                  className="sr-only"
+                />
                 {isScanning ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" /> Reading Scorecard...
@@ -1578,7 +1599,7 @@ export default function SetupTab({
                     <Camera className="w-4 h-4" /> Upload Scorecard
                   </>
                 )}
-              </button>
+              </label>
             </div>
 
             {scanError && (

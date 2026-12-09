@@ -89,8 +89,8 @@ export default function TrashTalkBoard({
   const myTeam = playingAsPlayer?.teamId ? teamsById[playingAsPlayer.teamId] : null;
 
   const handlePhotoSelect = async (e) => {
-    const file = e.target.files?.[0];
-    if (e.target) e.target.value = '';
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
 
     setPhotoError('');
@@ -102,6 +102,7 @@ export default function TrashTalkBoard({
       setPhotoError(err?.message || 'Could not process photo.');
     } finally {
       setPhotoBusy(false);
+      if (inputEl) inputEl.value = '';
     }
   };
 
@@ -281,24 +282,24 @@ export default function TrashTalkBoard({
             )}
 
             <div className="flex items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePhotoSelect}
-                className="hidden"
-                aria-label="Attach course photo"
-              />
-              <button
-                type="button"
-                disabled={photoBusy || submitting}
-                onClick={() => fileInputRef.current?.click()}
-                className="p-2 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 disabled:opacity-40 transition-colors shrink-0"
+              <label
+                className={`p-2 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition-colors shrink-0 cursor-pointer inline-flex items-center justify-center ${
+                  photoBusy || submitting ? 'opacity-40 pointer-events-none' : ''
+                }`}
                 title="Drop a photo from the course"
                 aria-label="Drop a photo from the course"
               >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  disabled={photoBusy || submitting}
+                  onChange={handlePhotoSelect}
+                  className="sr-only"
+                  aria-label="Attach course photo"
+                />
                 <Camera className={`w-4 h-4 ${photoBusy ? 'animate-pulse' : ''}`} />
-              </button>
+              </label>
               <input
                 type="text"
                 maxLength={240}
