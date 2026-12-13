@@ -1734,14 +1734,30 @@ export default function App() {
       ? events.find((ev) => ev.id === createEventForm.cloneFromId)
       : null;
 
+    const isFreezerTeamEvent =
+      createEventForm.eventType === 'freezer' && createEventForm.teamMode === 'teams';
+
     if (cloneSource) {
       teams = (cloneSource.teams || []).map((t) => ({ ...t }));
-      roster = (cloneSource.roster || []).map((rp) => {
+      if (createEventForm.teamMode === 'teams' && teams.length === 0) {
+        teams =
+          createEventForm.eventType === 'freezer'
+            ? [
+                { id: 't_ice', name: 'Team Frost', color: '#0F2942' },
+                { id: 't_blizzard', name: 'Team Glacier', color: '#0F766E' }
+              ]
+            : [
+                { id: 't_1', name: 'Team Pine', color: '#0B3D2E' },
+                { id: 't_2', name: 'Team Palms', color: '#991B1B' }
+              ];
+      }
+      roster = (cloneSource.roster || []).map((rp, idx) => {
         const master = masterPlayers.find((mp) => mp.id === rp.playerId);
         return {
           ...rp,
           handicap: master ? master.defaultHandicap : rp.handicap,
           ghinNumber: master?.ghinNumber || rp.ghinNumber || '',
+          teamId: rp.teamId || (teams.length ? teams[idx % teams.length].id : ''),
           checkInStatus: null,
           pendingHandicap: null,
           pendingGhinNumber: null,
@@ -1762,7 +1778,7 @@ export default function App() {
                 { id: 't_2', name: 'Team Palms', color: '#991B1B' }
               ];
       }
-      const count = createEventForm.eventType === 'freezer' ? 6 : 8;
+      const count = createEventForm.eventType === 'freezer' ? 8 : 8;
       roster = masterPlayers.slice(0, count).map((mp, idx) => ({
         playerId: mp.id,
         name: mp.name,
@@ -1776,12 +1792,28 @@ export default function App() {
     const rCount = Math.max(1, Math.min(6, Number(createEventForm.roundsCount) || 1));
     const rounds = Array.from({ length: rCount }).map((_, idx) => {
       const clonedRound = cloneSource?.rounds?.[idx];
+      const defaultFreezerName =
+        isFreezerTeamEvent && rCount === 2
+          ? idx === 0
+            ? 'Round 1 · Best Ball'
+            : 'Round 2 · Alt Shot'
+          : rCount === 1
+          ? 'Championship Round'
+          : `Round ${idx + 1}`;
+      const defaultFormat = isFreezerTeamEvent
+        ? idx === 0
+          ? 'best_ball_stroke'
+          : 'alternate_shot_stroke'
+        : clonedRound?.format || 'best_ball_match';
+      const useClonedFormat =
+        Boolean(clonedRound?.format) &&
+        !(isFreezerTeamEvent && (cloneSource?.teamMode === 'individual' || (cloneSource?.rounds?.length || 0) < 2));
       return {
         id: `r${idx + 1}`,
-        name: rCount === 1 ? 'Championship Round' : `Round ${idx + 1}`,
+        name: defaultFreezerName,
         dateLabel: rCount === 1 ? `${year} Outing` : `Day ${idx + 1}`,
         courseId: clonedRound?.courseId || courses[idx % Math.max(1, courses.length)]?.id || defaultCourseId,
-        format: clonedRound?.format || 'best_ball_match',
+        format: useClonedFormat ? clonedRound.format : defaultFormat,
         status: idx === 0 ? 'live' : 'upcoming',
         ctp: {},
         longDrive: {}
@@ -1796,7 +1828,7 @@ export default function App() {
       status: 'active',
       joinCode: generateJoinCode(createEventForm.name, year),
       teamMode: createEventForm.teamMode,
-      teamScoringMode: 'match_points',
+      teamScoringMode: isFreezerTeamEvent ? 'field_net' : 'match_points',
       useCourseHandicap: true,
       handicapCheckInOpen: false,
       teams,
@@ -1876,8 +1908,8 @@ export default function App() {
         name: `The Freezer ${nextYr + 1}`,
         year: nextYr + 1,
         eventType: 'freezer',
-        roundsCount: 1,
-        teamMode: 'individual',
+        roundsCount: 2,
+        teamMode: 'teams',
         cloneFromId: events.find((e) => e.eventType === 'freezer')?.id || ''
       });
     } else {

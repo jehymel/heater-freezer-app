@@ -24,9 +24,9 @@ export const ROUND_FORMATS = [
     scoring: 'stroke',
     isScramble: false,
     allowIndividual: true,
-    defaultCountsForIndividual: false,
+    defaultCountsForIndividual: true,
     defaultPoints: 1,
-    description: '2v2 · Lowest 18-hole best-ball net total wins the match',
+    description: '2-man Best Ball Stroke Play · Counts for Individual & Team',
   },
   {
     id: 'best_ball_captains_choice',
@@ -56,8 +56,8 @@ export const ROUND_FORMATS = [
   },
   {
     id: 'alternate_shot_match',
-    label: 'Alternate Shot / Foursomes',
-    shortLabel: 'Alt Shot',
+    label: 'Alternate Shot / Foursomes (Match)',
+    shortLabel: 'Alt Shot Match',
     mode: 'team_2v2',
     scoring: 'match',
     isScramble: true,
@@ -66,6 +66,19 @@ export const ROUND_FORMATS = [
     defaultCountsForIndividual: false,
     defaultPoints: 1,
     description: 'Ryder Cup Foursomes Match Play · 50% combined team HCP',
+  },
+  {
+    id: 'alternate_shot_stroke',
+    label: 'Alternate Shot (Stroke)',
+    shortLabel: 'Alt Shot',
+    mode: 'team_2v2',
+    scoring: 'stroke',
+    isScramble: true,
+    teamHcpRule: 'alt_shot',
+    allowIndividual: false,
+    defaultCountsForIndividual: false,
+    defaultPoints: 1,
+    description: '2-man Alternate Shot Stroke Play · 50% combined team HCP · Team only',
   },
   {
     id: 'pinehurst_chapman_match',
@@ -1774,6 +1787,7 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       grossTotal: 0,
       grossToPar: 0,
       roundPoints: {},
+      roundTotals: {},
     };
   });
 
@@ -1872,6 +1886,7 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
     roundBreakdowns.push({
       roundId: rId,
       roundName: round?.name || `Round ${rIdx + 1}`,
+      formatId: rSummary.format.id,
       formatLabel: rSummary.format.shortLabel,
       teamAPoints: rSummary.teamAPoints,
       teamBPoints: rSummary.teamBPoints,
@@ -1900,7 +1915,7 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       });
     });
 
-    // Accumulate Field Low Net per team (Best Ball / Scramble Net per hole using Course Handicap)
+    // Accumulate Field Low Net/Gross per team (Best Ball / Alt Shot / Scramble per hole using Course Handicap)
     Object.values(teamStatsById).forEach((tStat) => {
       if (!tStat.members.length) return;
       const memberCourseHcps = tStat.members.map((m) =>
@@ -1909,6 +1924,12 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
       const teamCardHcp = useNet
         ? getTeamFormatHandicap(memberCourseHcps, rSummary.format.id)
         : 0;
+
+      let rHolesPlayed = 0;
+      let rGrossTotal = 0;
+      let rGrossToPar = 0;
+      let rNetTotal = 0;
+      let rNetToPar = 0;
 
       for (let i = 0; i < 18; i++) {
         const par = getHolePar(holes, i);
@@ -1921,6 +1942,11 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
           if (grossVals.length === 0) continue;
           const bestGross = Math.min(...grossVals);
           const bestNet = bestGross - (useNet ? getStrokesForHole(teamCardHcp, si) : 0);
+          rHolesPlayed += 1;
+          rGrossTotal += bestGross;
+          rGrossToPar += bestGross - par;
+          rNetTotal += bestNet;
+          rNetToPar += bestNet - par;
           tStat.holesPlayed += 1;
           tStat.grossTotal += bestGross;
           tStat.grossToPar += bestGross - par;
@@ -1940,6 +1966,11 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
           if (netVals.length === 0) continue;
           const bestNet = Math.min(...netVals);
           const bestGross = Math.min(...grossVals);
+          rHolesPlayed += 1;
+          rGrossTotal += bestGross;
+          rGrossToPar += bestGross - par;
+          rNetTotal += bestNet;
+          rNetToPar += bestNet - par;
           tStat.holesPlayed += 1;
           tStat.grossTotal += bestGross;
           tStat.grossToPar += bestGross - par;
@@ -1947,6 +1978,17 @@ export function summarizeEventChampionships(rounds = [], context = {}) {
           tStat.netToPar += bestNet - par;
         }
       }
+
+      tStat.roundTotals[rId] = {
+        roundId: rId,
+        roundName: round?.name || `Round ${rIdx + 1}`,
+        formatLabel: rSummary.format.shortLabel,
+        holesPlayed: rHolesPlayed,
+        grossTotal: rGrossTotal,
+        grossToPar: rGrossToPar,
+        netTotal: rNetTotal,
+        netToPar: rNetToPar,
+      };
     });
 
     // Track per-player net/gross stroke totals once per qualifying round

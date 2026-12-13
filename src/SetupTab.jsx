@@ -514,7 +514,7 @@ export default function SetupTab({
                   <Snowflake className="w-4 h-4 text-sky-300" /> New Freezer
                 </div>
                 <div className="text-[11px] text-white/75 mt-1">
-                  1-Day Winter Outing • Individual Low Net
+                  36-Hole Winter Outing • Best Ball + Alt Shot
                 </div>
               </button>
 

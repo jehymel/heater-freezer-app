@@ -36,6 +36,7 @@ export default function ChampionshipBoard({
   hideIndividual = false,
 }) {
   const [teamMode, setTeamMode] = useState(defaultTeamScoringMode); // 'match_points' | 'field_net'
+  const [teamStrokeView, setTeamStrokeView] = useState('net'); // 'net' | 'gross'
   const [indViewMode, setIndViewMode] = useState('net'); // 'net' | 'gross'
   const [scrambleViewMode, setScrambleViewMode] = useState('net'); // 'net' | 'gross'
 
@@ -64,10 +65,26 @@ export default function ChampionshipBoard({
 
   const rankedTeams = useMemo(() => {
     const list =
-      teamMode === 'field_net' ? champ.teamStandingsByNet : champ.teamStandingsByPoints;
+      teamMode === 'field_net'
+        ? [...champ.teamStandingsByNet]
+        : [...champ.teamStandingsByPoints];
+
+    if (teamMode === 'field_net' && teamStrokeView === 'gross') {
+      list.sort((a, b) => {
+        if (a.holesPlayed === 0 && b.holesPlayed === 0) return a.name.localeCompare(b.name);
+        if (a.holesPlayed === 0) return 1;
+        if (b.holesPlayed === 0) return -1;
+        if (a.grossToPar !== b.grossToPar) return a.grossToPar - b.grossToPar;
+        if (a.grossTotal !== b.grossTotal) return a.grossTotal - b.grossTotal;
+        return a.name.localeCompare(b.name);
+      });
+    }
 
     const scoreFor = (t) => {
-      if (teamMode === 'field_net') return t.holesPlayed === 0 ? null : t.netToPar;
+      if (teamMode === 'field_net') {
+        if (t.holesPlayed === 0) return null;
+        return teamStrokeView === 'gross' ? t.grossToPar : t.netToPar;
+      }
       return t.matchesPlayed === 0 && t.matchPoints === 0 ? null : t.matchPoints;
     };
 
@@ -79,7 +96,7 @@ export default function ChampionshipBoard({
       const rankNum = firstIdx + 1;
       return { ...t, rankLabel: countSame > 1 ? `T${rankNum}` : String(rankNum), rankNum };
     });
-  }, [champ.teamStandingsByNet, champ.teamStandingsByPoints, teamMode]);
+  }, [champ.teamStandingsByNet, champ.teamStandingsByPoints, teamMode, teamStrokeView]);
 
   const rankedIndividuals = useMemo(() => {
     const list = [...champ.individualStandings];
@@ -165,12 +182,17 @@ export default function ChampionshipBoard({
     const top = rankedTeams[0];
     if (!top || top.rankNum === 999) return 'Awaiting round scores';
     const leaders = rankedTeams.filter((t) => t.rankNum === 1);
+    const strokeToPar = teamStrokeView === 'gross' ? top.grossToPar : top.netToPar;
+    const strokeTotal = teamStrokeView === 'gross' ? top.grossTotal : top.netTotal;
+    const strokeLabel = teamStrokeView === 'gross' ? 'Gross' : 'Net';
     const valStr =
-      teamMode === 'field_net' ? `${formatToPar(top.netToPar)} Net` : `${formatPts(top.matchPoints)} pts`;
+      teamMode === 'field_net'
+        ? `${formatToPar(strokeToPar)} ${strokeLabel} · ${strokeTotal}`
+        : `${formatPts(top.matchPoints)} pts`;
     return leaders.length > 1
       ? `Tied: ${leaders.map((t) => t.name).slice(0, 2).join(' & ')} (${valStr})`
       : `Leader: ${top.name} (${valStr})`;
-  }, [isTwoTeamPointsHero, effectiveTeams, champ, rankedTeams, teamMode]);
+  }, [isTwoTeamPointsHero, effectiveTeams, champ, rankedTeams, teamMode, teamStrokeView]);
 
   const topInd = rankedIndividuals[0];
   const hasIndLeader = Boolean(topInd && topInd.holesPlayed > 0);
@@ -401,7 +423,12 @@ export default function ChampionshipBoard({
             <Trophy className={`w-4 h-4 ${theme.accentText} shrink-0`} />
             <div className="min-w-0">
               <div className={`text-[11px] uppercase tracking-wider ${theme.headerSubtitleText} font-semibold truncate`}>
-                Team Cup · {teamMode === 'field_net' ? 'Field Low Net' : 'Match Points'}
+                Team Cup ·{' '}
+                {teamMode === 'field_net'
+                  ? teamStrokeView === 'gross'
+                    ? 'Field Low Gross'
+                    : 'Field Low Net'
+                  : 'Match Points'}
               </div>
               <div className="text-sm font-bold truncate">{teamLeadText}</div>
             </div>
@@ -424,10 +451,48 @@ export default function ChampionshipBoard({
                 teamMode === 'field_net' ? theme.toggleActive : theme.toggleInactive
               }`}
             >
-              Net
+              Stroke
             </button>
           </div>
         </div>
+
+        {teamMode === 'field_net' && (
+          <div className="px-4 py-2 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2 text-[11px]">
+            <div className="text-stone-500 font-semibold truncate">
+              {champ.roundBreakdowns.length > 1
+                ? `${champ.roundBreakdowns.length * 18}-Hole Total · ${champ.roundBreakdowns
+                    .map((rb, idx) => `R${idx + 1} ${rb.formatLabel}`)
+                    .join(' + ')}`
+                : champ.roundBreakdowns[0]
+                ? `18-Hole Team · ${champ.roundBreakdowns[0].formatLabel}`
+                : 'Team Stroke Standings'}
+            </div>
+            <div className="flex rounded-lg bg-stone-200/80 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTeamStrokeView('net')}
+                className={`px-2 py-0.5 rounded-md font-bold transition ${
+                  teamStrokeView === 'net'
+                    ? 'bg-white text-stone-900 shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                Net
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamStrokeView('gross')}
+                className={`px-2 py-0.5 rounded-md font-bold transition ${
+                  teamStrokeView === 'gross'
+                    ? 'bg-white text-stone-900 shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                Gross
+              </button>
+            </div>
+          </div>
+        )}
 
         {isTwoTeamPointsHero ? (
           <>
@@ -480,66 +545,107 @@ export default function ChampionshipBoard({
           </>
         ) : (
           <div className="divide-y divide-stone-100">
-            {rankedTeams.map((t) => (
-              <div
-                key={t.teamId}
-                className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${
-                  t.rankNum === 1 ? theme.softBg50 : ''
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-6 text-center font-bold text-stone-400 tabular-nums">
-                    {t.rankLabel}
-                  </span>
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: t.color }}
-                  />
-                  <div className="min-w-0">
-                    <div className="font-bold text-stone-800 truncate">{t.name}</div>
-                    <div className="text-[11px] text-stone-400 truncate">
-                      {t.members.map((m) => m.name.split(' ')[0]).join(' & ') || 'No players'}
+            {rankedTeams.map((t) => {
+              const displayTotal = teamStrokeView === 'gross' ? t.grossTotal : t.netTotal;
+              const displayToPar = teamStrokeView === 'gross' ? t.grossToPar : t.netToPar;
+              const showRoundSplits =
+                teamMode === 'field_net' && champ.roundBreakdowns.length > 1;
+              return (
+                <div
+                  key={t.teamId}
+                  className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${
+                    t.rankNum === 1 ? theme.softBg50 : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-6 text-center font-bold text-stone-400 tabular-nums">
+                      {t.rankLabel}
+                    </span>
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: t.color }}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-stone-800 truncate">{t.name}</div>
+                      <div className="text-[11px] text-stone-400 truncate">
+                        {t.members.map((m) => m.name.split(' ')[0]).join(' & ') || 'No players'}
+                      </div>
+                      {showRoundSplits && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10px] font-semibold text-stone-500 tabular-nums">
+                          {champ.roundBreakdowns.map((rb, rIdx) => {
+                            const rt = t.roundTotals?.[rb.roundId];
+                            const played = rt && rt.holesPlayed > 0;
+                            const rTot =
+                              teamStrokeView === 'gross' ? rt?.grossTotal : rt?.netTotal;
+                            const rPar =
+                              teamStrokeView === 'gross' ? rt?.grossToPar : rt?.netToPar;
+                            return (
+                              <span key={rb.roundId} className="whitespace-nowrap">
+                                <span className="text-stone-400">R{rIdx + 1}:</span>{' '}
+                                {played ? (
+                                  <>
+                                    <span className="text-stone-700">{rTot}</span>{' '}
+                                    <span
+                                      className={
+                                        rPar < 0
+                                          ? 'text-red-700 font-bold'
+                                          : rPar === 0
+                                          ? 'text-stone-700'
+                                          : 'text-stone-500'
+                                      }
+                                    >
+                                      ({formatToPar(rPar)})
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-stone-400">–</span>
+                                )}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
 
-                {teamMode === 'field_net' ? (
-                  <div className="flex items-center gap-3 tabular-nums shrink-0">
-                    <span className="text-[11px] text-stone-400">
-                      {t.holesPlayed > 0 ? `Thru ${t.holesPlayed}` : '–'}
-                    </span>
-                    <span className="text-stone-600 font-semibold w-8 text-right">
-                      {t.holesPlayed > 0 ? t.netTotal : '–'}
-                    </span>
-                    <span
-                      className={`font-extrabold px-2 py-0.5 rounded-md min-w-[42px] text-center ${
-                        t.holesPlayed === 0
-                          ? 'text-stone-400'
-                          : t.netToPar < 0
-                          ? 'bg-red-700 text-white'
-                          : t.netToPar === 0
-                          ? 'bg-stone-800 text-white'
-                          : 'bg-stone-100 text-stone-800'
-                      }`}
-                    >
-                      {t.holesPlayed > 0 ? formatToPar(t.netToPar) : '–'}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 tabular-nums shrink-0">
-                    <span className="text-[11px] text-stone-400">
-                      {t.matchesPlayed} {t.matchesPlayed === 1 ? 'match' : 'matches'}
-                    </span>
-                    <span
-                      className="font-extrabold px-2.5 py-0.5 rounded-md text-white min-w-[48px] text-center"
-                      style={{ backgroundColor: t.color }}
-                    >
-                      {formatPts(t.matchPoints)} pts
-                    </span>
-                  </div>
-                )}
-              </div>
-            ))}
+                  {teamMode === 'field_net' ? (
+                    <div className="flex items-center gap-3 tabular-nums shrink-0">
+                      <span className="text-[11px] text-stone-400">
+                        {t.holesPlayed > 0 ? `Thru ${t.holesPlayed}` : '–'}
+                      </span>
+                      <span className="text-stone-600 font-semibold w-8 text-right">
+                        {t.holesPlayed > 0 ? displayTotal : '–'}
+                      </span>
+                      <span
+                        className={`font-extrabold px-2 py-0.5 rounded-md min-w-[42px] text-center ${
+                          t.holesPlayed === 0
+                            ? 'text-stone-400'
+                            : displayToPar < 0
+                            ? 'bg-red-700 text-white'
+                            : displayToPar === 0
+                            ? 'bg-stone-800 text-white'
+                            : 'bg-stone-100 text-stone-800'
+                        }`}
+                      >
+                        {t.holesPlayed > 0 ? formatToPar(displayToPar) : '–'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 tabular-nums shrink-0">
+                      <span className="text-[11px] text-stone-400">
+                        {t.matchesPlayed} {t.matchesPlayed === 1 ? 'match' : 'matches'}
+                      </span>
+                      <span
+                        className="font-extrabold px-2.5 py-0.5 rounded-md text-white min-w-[48px] text-center"
+                        style={{ backgroundColor: t.color }}
+                      >
+                        {formatPts(t.matchPoints)} pts
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
