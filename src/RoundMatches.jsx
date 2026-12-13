@@ -41,6 +41,14 @@ function formatPoints(pts) {
   return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }
 
+function getGroupSortNumber(groupName = '', groupId = '', fallbackIdx = 9999) {
+  const fromName = String(groupName || '').match(/\d+/);
+  if (fromName) return Number(fromName[0]);
+  const fromId = String(groupId || '').match(/\d+/);
+  if (fromId) return Number(fromId[0]);
+  return fallbackIdx;
+}
+
 // Preserves existing groups when switching between 2v2, 1v1, and 2/3/4-person Group Scramble formats.
 function convertGroupsForFormat(existingGroups, nextFormatId, scrambleGroupSize = 4) {
   const nextFormat = getFormatById(nextFormatId);
@@ -249,6 +257,50 @@ export default function RoundMatches({
       useCourseHandicap,
     ]
   );
+
+  // Sort Matches page cards by numeric group number (Group 1, Group 2, Group 3...) instead of alphabetically
+  const sortedSummaryGroups = useMemo(() => {
+    const list = Array.isArray(summary.groups) ? [...summary.groups] : [];
+    return list
+      .map((grp, idx) => ({ grp, idx }))
+      .sort((a, b) => {
+        const numA = getGroupSortNumber(a.grp?.name, a.grp?.id, a.idx + 1);
+        const numB = getGroupSortNumber(b.grp?.name, b.grp?.id, b.idx + 1);
+        if (numA !== numB) return numA - numB;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.grp);
+  }, [summary.groups]);
+
+  const sortedScrambleEntries = useMemo(() => {
+    const list = Array.isArray(summary.groupScrambleStandings)
+      ? [...summary.groupScrambleStandings]
+      : [];
+    const groupOrderById = new Map();
+    groups.forEach((g, idx) => {
+      if (g?.id) groupOrderById.set(g.id, idx + 1);
+    });
+    return list.sort((a, b) => {
+      const numA = getGroupSortNumber(
+        a.groupName,
+        a.groupId,
+        groupOrderById.get(a.groupId) ?? 9999
+      );
+      const numB = getGroupSortNumber(
+        b.groupName,
+        b.groupId,
+        groupOrderById.get(b.groupId) ?? 9999
+      );
+      if (numA !== numB) return numA - numB;
+      const sideOrder = (s) => (s === 'A' ? 0 : s === 'B' ? 1 : 2);
+      const sA = sideOrder(a.sideKey);
+      const sB = sideOrder(b.sideKey);
+      if (sA !== sB) return sA - sB;
+      return (a.displayName || a.groupName || '').localeCompare(
+        b.displayName || b.groupName || ''
+      );
+    });
+  }, [summary.groupScrambleStandings, groups]);
 
   const { duplicateIds, unassignedPlayers, playerGroupMap } = useMemo(() => {
     const counts = {};
@@ -1259,7 +1311,7 @@ export default function RoundMatches({
         </div>
       ) : activeFormat.isGroupScramble ? (
         <div className="space-y-3">
-          {(summary.groupScrambleStandings || []).map((sr, idx) => {
+          {sortedScrambleEntries.map((sr, idx) => {
             const rawGroup = groups.find((g) => g.id === sr.groupId) || groups[idx];
             const expandKey = `scramble-${sr.entryKey || sr.groupId || idx}`;
             const isExpanded = Boolean(expandedMatches[expandKey]);
@@ -1276,6 +1328,12 @@ export default function RoundMatches({
                 ? { backgroundColor: '#292524', color: '#ffffff' }
                 : { backgroundColor: '#e7e5e4', color: '#292524' };
 
+            const hasHeaderMeta =
+              isPairEntry ||
+              Boolean(sr.teeTime) ||
+              Number(rawGroup?.startingHole) > 1 ||
+              Boolean(rawGroup?.id && round?.groupAttestations?.[rawGroup.id]);
+
             return (
               <div
                 key={expandKey}
@@ -1283,48 +1341,56 @@ export default function RoundMatches({
                   sr.rankNum === 1 && sr.holesPlayed > 0 ? theme.primaryBorder : 'border-stone-200'
                 }`}
               >
-                <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <span className="w-6 h-6 rounded-full bg-white border border-stone-200 text-xs font-extrabold text-stone-700 inline-flex items-center justify-center shrink-0">
                       {sr.rankLabel}
                     </span>
-                    {groupTeam && (
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: groupTeam.color || '#8B1E24' }}
-                      />
-                    )}
-                    <span className="font-bold text-sm text-stone-800 truncate">
-                      {sr.displayName || sr.groupName}
-                    </span>
-                    {isPairEntry && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-600 bg-white px-2 py-0.5 rounded-full border border-stone-200 shrink-0">
-                        {sr.groupName}
-                        {sr.teeTime ? ` · ${sr.teeTime}` : ''}
-                      </span>
-                    )}
-                    {!isPairEntry && sr.teeTime && (
-                      <span className="inline-flex items-center gap-1 text-xs text-stone-500 bg-white px-2 py-0.5 rounded-full border border-stone-200 shrink-0">
-                        <Clock className="w-3 h-3" /> {sr.teeTime}
-                      </span>
-                    )}
-                    {Number(rawGroup?.startingHole) > 1 && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 shrink-0">
-                        <Flag className="w-3 h-3" /> Hole {Number(rawGroup.startingHole)} Start
-                      </span>
-                    )}
-                    {rawGroup?.id && round?.groupAttestations?.[rawGroup.id] && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
-                        <CheckCircle2 className="w-3 h-3" /> Attested
-                      </span>
-                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {groupTeam && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: groupTeam.color || '#8B1E24' }}
+                          />
+                        )}
+                        <span className="font-bold text-sm text-stone-900 truncate">
+                          {sr.displayName || sr.groupName}
+                        </span>
+                      </div>
+                      {hasHeaderMeta && (
+                        <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                          {isPairEntry && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-600 bg-white px-2 py-0.5 rounded-full border border-stone-200 leading-none shrink-0">
+                              {sr.groupName}
+                              {sr.teeTime ? ` · ${sr.teeTime}` : ''}
+                            </span>
+                          )}
+                          {!isPairEntry && sr.teeTime && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 bg-white px-2 py-0.5 rounded-full border border-stone-200 leading-none shrink-0">
+                              <Clock className="w-3 h-3" /> {sr.teeTime}
+                            </span>
+                          )}
+                          {Number(rawGroup?.startingHole) > 1 && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 leading-none shrink-0">
+                              <Flag className="w-3 h-3" /> Hole {Number(rawGroup.startingHole)} Start
+                            </span>
+                          )}
+                          {rawGroup?.id && round?.groupAttestations?.[rawGroup.id] && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 leading-none shrink-0">
+                              <CheckCircle2 className="w-3 h-3" /> Attested
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {typeof onSelectGroupForScoring === 'function' && rawGroup && (
                     <button
                       type="button"
                       onClick={() => onSelectGroupForScoring(rawGroup)}
-                      className={`inline-flex items-center gap-1 text-xs font-semibold ${theme.softBtn} px-2.5 py-1 rounded-lg shrink-0`}
+                      className={`inline-flex items-center gap-1 text-xs font-semibold ${theme.softBtn} px-2.5 py-1.5 rounded-lg shrink-0 whitespace-nowrap`}
                     >
                       <Flag className="w-3 h-3" /> Score Group
                     </button>
@@ -1462,7 +1528,7 @@ export default function RoundMatches({
               <span className="text-[11px] text-stone-500">Tap Score Group to enter scores</span>
             </div>
             <div className="divide-y divide-stone-100">
-              {summary.groups.map((grp, gIdx) => {
+              {sortedSummaryGroups.map((grp, gIdx) => {
                 const rawGroup = groups.find((g) => g.id === grp.id) || groups[gIdx];
                 return (
                   <div
@@ -1696,7 +1762,7 @@ export default function RoundMatches({
         </div>
       ) : (
         <div className="space-y-3">
-          {summary.groups.map((group, gIdx) => (
+          {sortedSummaryGroups.map((group, gIdx) => (
             <div
               key={group.id || gIdx}
               className="rounded-2xl border border-stone-200 bg-white shadow-xs overflow-hidden"
