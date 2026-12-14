@@ -184,6 +184,8 @@ export default function App() {
     lastEventId: null,
     entryMode: 'group'
   });
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const autoPromptedEventsRef = useRef(new Set());
 
   const [optimisticScores, setOptimisticScores] = useState({});
   const optimisticScoresRef = useRef({});
@@ -656,8 +658,12 @@ export default function App() {
         if (snap.exists()) {
           setUserPrefs((prev) => ({ ...prev, ...snap.data() }));
         }
+        setPrefsLoaded(true);
       },
-      (err) => console.error('Prefs listener error:', err)
+      (err) => {
+        console.error('Prefs listener error:', err);
+        setPrefsLoaded(true);
+      }
     );
 
     return () => {
@@ -980,6 +986,44 @@ export default function App() {
     if (!activeEvent || !playingAsPlayerId) return null;
     return (activeEvent.roster || []).find((p) => p.playerId === playingAsPlayerId) || null;
   }, [activeEvent, playingAsPlayerId]);
+
+  // Auto-open "Who Are You Playing As?" once per event for first-time golfers (never spectators)
+  useEffect(() => {
+    if (isSpectator || loadingData || !prefsLoaded || !activeEvent) return undefined;
+    if ((urlParams.code || urlParams.eventId) && !appliedUrlEventRef.current) return undefined;
+    if (playingAsPlayer || !(activeEvent.roster || []).length) return undefined;
+    if (autoPromptedEventsRef.current.has(activeEvent.id)) return undefined;
+
+    const sessionKey = `hf_profile_prompted_${activeEvent.id}`;
+    try {
+      if (window.sessionStorage.getItem(sessionKey) === '1') {
+        autoPromptedEventsRef.current.add(activeEvent.id);
+        return undefined;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const timer = setTimeout(() => {
+      autoPromptedEventsRef.current.add(activeEvent.id);
+      try {
+        window.sessionStorage.setItem(sessionKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      setShowPlayingAsModal(true);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [
+    isSpectator,
+    loadingData,
+    prefsLoaded,
+    activeEvent,
+    playingAsPlayer,
+    urlParams.code,
+    urlParams.eventId
+  ]);
 
   const playingAsGroupPlayerIds = useMemo(() => {
     if (!playingAsPlayer || !activeEvent) return null;
