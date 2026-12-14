@@ -3722,13 +3722,13 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <button
               onClick={() => !isSpectator && setShowEventSwitcherModal(true)}
               className={`text-left group min-w-0 flex-1 ${isSpectator ? 'cursor-default' : ''}`}
               title={isSpectator ? activeEvent.name : 'Switch Event'}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 {activeEvent.eventType === 'freezer' ? (
                   <Snowflake className={`w-5 h-5 ${theme.accentText} shrink-0`} />
                 ) : activeEvent.eventType === 'heater' ? (
@@ -3741,32 +3741,85 @@ export default function App() {
                 </h1>
                 {!isSpectator && <ChevronRight className="w-4 h-4 text-white/60 shrink-0" />}
               </div>
-              <div className="flex items-center gap-1.5 text-xs text-white/75 mt-0.5 truncate">
+              <div className="flex items-center gap-1.5 text-xs text-white/80 mt-0.5 min-w-0">
                 <MapPin className="w-3 h-3 shrink-0" />
                 <span className="truncate">{activeCourse.name}</span>
-                <span>•</span>
-                <span className={`font-semibold ${theme.accentText}`}>
+                <span className="shrink-0">•</span>
+                <span className={`font-semibold shrink-0 ${theme.accentText}`}>
                   {MATCH_FORMATS.find((f) => f.id === activeRound.format)?.shortLabel ||
                     ROUND_FORMATS.find((f) => f.id === activeRound.format)?.short ||
                     'Stroke Play'}
                 </span>
+                {activeEvent.rounds.length > 1 && mobileHeaderCompact && (
+                  <>
+                    <span className="sm:hidden shrink-0">•</span>
+                    <span className="sm:hidden text-white/90 font-semibold truncate">
+                      {activeRound.name}
+                    </span>
+                  </>
+                )}
+                {activeRound.status === 'live' && activeEvent.rounds.length <= 1 && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/40 text-emerald-100 text-[10px] font-extrabold uppercase tracking-wide shrink-0 leading-none">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                    Live
+                  </span>
+                )}
               </div>
             </button>
 
-            <div className="shrink-0">
-              <select
-                value={activeRound.id}
-                onChange={(e) => handleSelectRound(e.target.value)}
+            {/* Mobile: compact 1-tap round strip (only when event has 2+ rounds; collapses on scroll) */}
+            {activeEvent.rounds.length > 1 && (
+              <div
+                className={`${
+                  mobileHeaderCompact ? 'hidden' : 'flex'
+                } sm:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5`}
+                role="tablist"
                 aria-label="Select Round"
-                className="bg-black/25 text-white text-xs font-bold px-2.5 py-2 rounded-lg border border-white/25 focus:outline-none focus:ring-2 focus:ring-white/50"
               >
-                {activeEvent.rounds.map((r) => (
-                  <option key={r.id} value={r.id} className="text-stone-900">
-                    {r.name} {r.status === 'live' ? '(LIVE)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+                {activeEvent.rounds.map((r) => {
+                  const isActRound = r.id === activeRound.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => handleSelectRound(r.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 border transition-colors ${
+                        isActRound
+                          ? 'bg-white text-stone-900 border-white shadow-xs'
+                          : 'bg-black/25 text-white/85 border-white/20 hover:bg-black/35'
+                      }`}
+                    >
+                      {r.status === 'live' && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            isActRound ? 'bg-emerald-600 animate-pulse' : 'bg-emerald-300 animate-pulse'
+                          }`}
+                        />
+                      )}
+                      <span>{r.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Desktop: tidy round dropdown when 2+ rounds */}
+            {activeEvent.rounds.length > 1 && (
+              <div className="hidden sm:block shrink-0">
+                <select
+                  value={activeRound.id}
+                  onChange={(e) => handleSelectRound(e.target.value)}
+                  aria-label="Select Round"
+                  className="bg-black/25 text-white text-xs font-bold px-2.5 py-2 rounded-lg border border-white/25 focus:outline-none focus:ring-2 focus:ring-white/50"
+                >
+                  {activeEvent.rounds.map((r) => (
+                    <option key={r.id} value={r.id} className="text-stone-900">
+                      {r.name} {r.status === 'live' ? '(LIVE)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <nav className="hidden sm:flex items-center gap-1 mt-3 pt-2 border-t border-white/10">
