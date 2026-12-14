@@ -26,6 +26,7 @@ import {
   Shuffle,
   Snowflake,
   Sparkles,
+  Star,
   Trash2,
   Trophy,
   Unlock,
@@ -112,6 +113,7 @@ export default function SetupTab({
   scoresMap,
   applyQuickTemplate,
   handleSelectEvent,
+  handleSetDefaultEvent,
   handleDeleteEvent,
   handleCompleteAndCrownChampion,
   handleAddPastChampion,
@@ -545,9 +547,14 @@ export default function SetupTab({
           </section>
 
           <section className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3">
-            <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-[#C8A24A]" /> Active &amp; Upcoming Events
-            </h2>
+            <div>
+              <h2 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
+                <Calendar className="w-4 h-4 text-[#C8A24A]" /> Active &amp; Upcoming Events
+              </h2>
+              <p className="text-[11px] text-stone-500 mt-0.5">
+                The <strong className="text-stone-700">Default</strong> event is where golfers land automatically when opening the Home Screen app.
+              </p>
+            </div>
             <div className="space-y-2.5">
               {playableEvents.map((ev) => {
                 const isSelected = ev.id === activeEvent.id;
@@ -565,6 +572,11 @@ export default function SetupTab({
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-stone-900">{ev.name}</span>
                         <EventTypeBadge type={ev.eventType} />
+                        {ev.isDefault && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                            <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-600" /> Default
+                          </span>
+                        )}
                         {ev.status === 'completed' && (
                           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">
                             Completed
@@ -578,6 +590,16 @@ export default function SetupTab({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      {commissionerUnlocked && handleSetDefaultEvent && !ev.isDefault && ev.status !== 'completed' && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetDefaultEvent(ev.id)}
+                          className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center gap-1 transition-colors"
+                          title={`Make ${ev.name} the default Home Screen event`}
+                        >
+                          <Star className="w-3.5 h-3.5 text-amber-600" /> Set Default
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleSelectEvent(ev.id)}

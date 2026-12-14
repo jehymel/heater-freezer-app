@@ -160,6 +160,26 @@ export default function App() {
   }, []);
   const isSpectator = urlParams.isSpectator;
   const appliedUrlEventRef = useRef(false);
+  const appliedDefaultPinAtRef = useRef(0);
+  const appMountTimeRef = useRef(Date.now());
+
+  const getLastManualEventAt = () => {
+    if (typeof window === 'undefined') return 0;
+    try {
+      return Number(window.localStorage.getItem('hf_last_manual_event_at') || 0);
+    } catch {
+      return 0;
+    }
+  };
+
+  const markManualEventSelection = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('hf_last_manual_event_at', String(Date.now()));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('connecting');
@@ -861,6 +881,8 @@ export default function App() {
   useEffect(() => {
     const candidates = playableEvents.length > 0 ? playableEvents : events;
     if (!candidates.length) return;
+
+    // 1. Explicit invite link (?code= or ?event=) always wins on initial load
     if (!appliedUrlEventRef.current && (urlParams.code || urlParams.eventId)) {
       const matched = candidates.find(
         (e) =>
@@ -869,20 +891,58 @@ export default function App() {
       );
       if (matched) {
         appliedUrlEventRef.current = true;
+        appliedDefaultPinAtRef.current = Number.MAX_SAFE_INTEGER;
+        markManualEventSelection();
         if (activeEventId !== matched.id) {
           setActiveEventId(matched.id);
         }
         return;
       }
     }
-    if (activeEventId && candidates.some((e) => e.id === activeEventId)) return;
-    const savedId = userPrefs.lastEventId;
-    if (savedId && candidates.some((e) => e.id === savedId)) {
-      setActiveEventId(savedId);
-    } else {
-      const liveEv = candidates.find((e) => e.status === 'active') || candidates[0];
-      setActiveEventId(liveEv.id);
+
+    // 2. Commissioner-pinned Default Event ensures Home Screen PWA launches land on the active tournament
+    //    and auto-switches devices that previously fell back to another event before the pin was set
+    const defaultEv = candidates.find((e) => e.isDefault);
+    if (defaultEv) {
+      const pinnedAt = Number(defaultEv.defaultPinnedAt || 1);
+      if (pinnedAt > appliedDefaultPinAtRef.current) {
+        appliedDefaultPinAtRef.current = pinnedAt;
+        const hasValidActive = Boolean(activeEventId && candidates.some((e) => e.id === activeEventId));
+        const isStartupWindow = Date.now() - appMountTimeRef.current < 15000;
+        const lastManualAt = getLastManualEventAt();
+        if (!hasValidActive || (isStartupWindow && pinnedAt > lastManualAt)) {
+          if (activeEventId !== defaultEv.id) {
+            setActiveEventId(defaultEv.id);
+            setActiveRoundId(null);
+          }
+          return;
+        }
+      }
     }
+
+    // 3. Keep currently selected valid event
+    if (activeEventId && candidates.some((e) => e.id === activeEventId)) return;
+
+    // 4. Saved preference from Firestore (avoid landing on a completed event if an active one exists)
+    const savedId = userPrefs.lastEventId;
+    const savedEv = savedId ? candidates.find((e) => e.id === savedId) : null;
+    const hasActiveCandidate = candidates.some((e) => e.status === 'active');
+    if (savedEv && (!hasActiveCandidate || savedEv.status === 'active')) {
+      setActiveEventId(savedEv.id);
+      return;
+    }
+
+    // 5. Smart fallback when no Default Event is pinned yet:
+    //    prefer an active event with a live round (most recently updated), then most recently updated active event
+    const byRecency = (a, b) =>
+      (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+    const activeEvents = candidates.filter((e) => e.status === 'active');
+    const liveActive = activeEvents
+      .filter((e) => (e.rounds || []).some((r) => r.status === 'live'))
+      .sort(byRecency)[0];
+    const freshestActive = [...activeEvents].sort(byRecency)[0];
+    const fallbackEv = defaultEv || liveActive || freshestActive || candidates[0];
+    setActiveEventId(fallbackEv.id);
   }, [playableEvents, events, activeEventId, userPrefs.lastEventId, urlParams.code, urlParams.eventId]);
 
   useEffect(() => {
@@ -1183,6 +1243,7 @@ export default function App() {
 
   const handleSelectEvent = (eventId) => {
     setActiveEventId(eventId);
+    markManualEventSelection();
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem('hf_last_event_id', eventId);
@@ -1885,6 +1946,7 @@ export default function App() {
 
     try {
       await setDoc(publicDoc('golf_events', id), newEv);
+      markManualEventSelection();
       setActiveEventId(id);
       setActiveRoundId(rounds[0].id);
       setShowCreateEventModal(false);
@@ -1894,6 +1956,37 @@ export default function App() {
     } catch (err) {
       console.error('Create event error:', err);
       showToast('Failed to create event', 'error');
+    }
+  };
+
+  const handleSetDefaultEvent = async (eventId) => {
+    if (!user || !eventId) return;
+    const targetEv = events.find((e) => e.id === eventId);
+    if (!targetEv) return;
+    const now = Date.now();
+    try {
+      const batch = writeBatch(db);
+      events.forEach((ev) => {
+        if (ev.id === eventId) {
+          batch.update(publicDoc('golf_events', ev.id), {
+            isDefault: true,
+            defaultPinnedAt: now,
+            updatedAt: now
+          });
+        } else if (ev.isDefault) {
+          batch.update(publicDoc('golf_events', ev.id), {
+            isDefault: false,
+            updatedAt: now
+          });
+        }
+      });
+      await batch.commit();
+      appliedDefaultPinAtRef.current = now;
+      handleSelectEvent(eventId);
+      showToast(`${targetEv.name} pinned as Home Screen default`);
+    } catch (err) {
+      console.error('Set default event error:', err);
+      showToast('Failed to set default event', 'error');
     }
   };
 
@@ -4323,6 +4416,7 @@ export default function App() {
             scoresMap={allEventsScoresMap}
             applyQuickTemplate={applyQuickTemplate}
             handleSelectEvent={handleSelectEvent}
+            handleSetDefaultEvent={handleSetDefaultEvent}
             handleDeleteEvent={handleDeleteEvent}
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
             handleAddPastChampion={handleAddPastChampion}

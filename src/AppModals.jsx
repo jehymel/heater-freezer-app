@@ -442,9 +442,14 @@ export default function AppModals({
                   }`}
                 >
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-sm text-stone-900">{ev.name}</span>
                       <EventTypeBadge type={ev.eventType} />
+                      {ev.isDefault && (
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                          Default
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-stone-500 mt-1">
                       {ev.rounds?.length || 1} Round{(ev.rounds?.length || 1) > 1 ? 's' : ''} • Code: {ev.joinCode}
