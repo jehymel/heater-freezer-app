@@ -18,12 +18,15 @@ import {
   Eye,
   Flame,
   LayoutGrid,
+  Link2,
   Loader2,
+  Lock,
   Minus,
   Plus,
   RotateCcw,
   Share2,
   Shield,
+  ShieldCheck,
   Smartphone,
   Trophy,
   UserCheck,
@@ -229,7 +232,7 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
                   02. Score Fast on Hole View
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Opens right to your next unscored hole. Tap the center circle for Par, <strong className="text-stone-900">−/+</strong> to adjust, with missed-hole guards &amp; <strong className="text-stone-900">Undo</strong>.
+                  Starts on your group&apos;s tee hole (<strong className="text-stone-900">#1–#18</strong>, auto-wraps 18→1). Tap center for Par, <strong className="text-stone-900">−/+</strong> to adjust, with missed-hole guards &amp; <strong className="text-stone-900">Undo</strong>.
                 </p>
               </div>
 
@@ -276,14 +279,14 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
               </PhoneMockFrame>
             </section>
 
-            {/* 03. 18-Hole Grid, Keep Awake & Offline */}
+            {/* 03. 18-Hole Grid, Review & Attest, Offline */}
             <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3.5 break-inside-avoid">
               <div className="space-y-1">
                 <h3 className="font-serif font-extrabold text-base text-stone-900">
-                  03. 18-Hole Grid, Keep Awake &amp; Offline
+                  03. 18-Hole Grid, Attest &amp; Offline
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Check totals &amp; fix skipped holes in <strong className="text-stone-900">18-Hole Grid</strong>. Toggle <strong className="text-stone-900">Keep Awake</strong> in the cart—scores auto-save even without service.
+                  Check totals in <strong className="text-stone-900">18-Hole Grid</strong> &amp; toggle <strong className="text-stone-900">Keep Awake</strong> (auto-saves offline). After 18, tap <strong className="text-stone-900">Review &amp; Attest</strong> to lock your card.
                 </p>
               </div>
 
@@ -337,21 +340,26 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[10px] text-amber-900 bg-amber-50/80 border border-amber-200 rounded-lg px-2 py-1">
-                  <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
-                  <span>1 skipped hole: <strong>Tap Hole 7 (Dave)</strong> to jump &amp; fill</span>
+                <div className="flex items-center justify-between gap-1.5 text-[10px] text-emerald-950 bg-emerald-50 border border-emerald-300 rounded-lg px-2 py-1.5">
+                  <span className="inline-flex items-center gap-1 font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    Review &amp; Attest after 18
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-800 shrink-0">
+                    <Lock className="w-3 h-3" /> Locks Card
+                  </span>
                 </div>
               </PhoneMockFrame>
             </section>
 
-            {/* 04. Matches, Tee Times & 14 Formats */}
+            {/* 04. Matches, Tee Times & 15 Formats */}
             <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3.5 break-inside-avoid">
               <div className="space-y-1">
                 <h3 className="font-serif font-extrabold text-base text-stone-900">
-                  04. Matches, Tee Times &amp; 14 Formats
+                  04. Matches, Shotgun Starts &amp; 15 Formats
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Supports <strong className="text-stone-900">14 formats</strong>: Best Ball, 1v1 Singles, 2v2 &amp; Group Scramble, <strong className="text-stone-900">Alt Shot, Pinehurst, Shamble, High-Low, 6-6-6 Sixes, Field Stroke &amp; Stableford</strong>.
+                  Supports <strong className="text-stone-900">15 formats</strong> (Best Ball, <strong className="text-stone-900">Alt Shot Match &amp; Stroke</strong>, 2v2/Group Scramble, 1v1, Pinehurst, Shamble, High-Low, 6-6-6 &amp; Stableford) plus shotgun starts.
                 </p>
               </div>
 
@@ -361,7 +369,9 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
                     <span className="font-extrabold text-stone-900 flex items-center gap-1">
                       <Users className="w-3 h-3 text-[#8B1E24]" /> Group 1 · 8:20 AM
                     </span>
-                    <span className="text-stone-500 font-semibold">6-6-6 · Holes 7–12</span>
+                    <span className="text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full font-bold text-[9px]">
+                      Hole 10 Start
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                     <div className="bg-[#FAF7F2] rounded-lg p-2 border border-stone-200">
@@ -374,14 +384,14 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
                     </div>
                   </div>
                   <div className="text-[10px] text-stone-500 flex items-center justify-between pt-1 border-t border-stone-100">
-                    <span>Auto-calculates USGA HCP allowances</span>
+                    <span>Auto USGA HCP &amp; 36-hole Net/Gross splits</span>
                     <span className="font-bold text-[#8B1E24]">Score Group →</span>
                   </div>
                 </div>
 
                 <div className="bg-white rounded-lg border border-stone-200 px-2.5 py-2 flex items-center justify-between text-[10px]">
                   <span className="inline-flex items-center gap-1 font-bold text-stone-800">
-                    <Shield className="w-3.5 h-3.5 text-[#C8A24A]" /> Alt Shot · High-Low · Stableford
+                    <Shield className="w-3.5 h-3.5 text-[#C8A24A]" /> Alt Shot (Match/Stroke) · Scramble
                   </span>
                   <span className="font-extrabold text-[#8B1E24]">Heaters 3 &amp; 2</span>
                 </div>
@@ -444,39 +454,38 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
               </PhoneMockFrame>
             </section>
 
-            {/* 06. Share with Family Back Home */}
+            {/* 06. Share Event & Family Links */}
             <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3.5 break-inside-avoid">
               <div className="space-y-1">
                 <h3 className="font-serif font-extrabold text-base text-stone-900">
-                  06. Share with Family Back Home
+                  06. Share Event &amp; Family Links
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Tap <strong className="text-stone-900">Share / Join</strong> to copy a view-only link so family can watch live leaderboards, awards, and trip photos.
+                  Tap <strong className="text-stone-900">Share / Join</strong> to send golfers a one-tap <strong className="text-stone-900">Copy Event Link</strong> or share a view-only <strong className="text-stone-900">Family Link</strong> for live boards &amp; photos.
                 </p>
               </div>
 
               <PhoneMockFrame label="Share &amp; Join">
-                <div className="bg-white rounded-lg border border-stone-200 p-2.5 text-center space-y-1">
-                  <div className="text-[10px] font-semibold text-stone-500">Event Join Code</div>
-                  <div className="text-xl font-mono font-extrabold tracking-widest text-[#8B1E24]">
+                <div className="bg-white rounded-lg border border-stone-200 px-2.5 py-1.5 flex items-center justify-between">
+                  <span className="text-[10px] font-semibold text-stone-500">Event Join Code</span>
+                  <span className="text-base font-mono font-extrabold tracking-widest text-[#8B1E24]">
                     {joinCode}
-                  </div>
+                  </span>
                 </div>
-                <div className="bg-[#FAF7F2] rounded-lg border border-stone-200 p-2.5 space-y-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-stone-900">
-                    <Share2 className="w-3.5 h-3.5 text-[#8B1E24]" />
-                    <span>Family Spectator Link (View Only)</span>
+                <div className="bg-[#FAF7F2] rounded-lg border border-stone-200 p-2 space-y-1.5">
+                  <div className="w-full py-1.5 rounded-lg bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center gap-1.5">
+                    <Link2 className="w-3 h-3" /> Copy Event Link (Golfers)
                   </div>
-                  <div className="w-full py-2 rounded-lg bg-[#8B1E24] text-white text-[11px] font-bold flex items-center justify-center gap-1.5">
-                    <Copy className="w-3 h-3" /> Copy Family Spectator Link
+                  <div className="w-full py-1.5 rounded-lg bg-[#8B1E24] text-white text-[10px] font-bold flex items-center justify-center gap-1.5">
+                    <Copy className="w-3 h-3" /> Copy Family Link (View Only)
                   </div>
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-stone-500 px-0.5">
                   <span className="inline-flex items-center gap-1">
-                    <Trophy className="w-3 h-3 text-[#C8A24A]" /> Live Board + Photos
+                    <Trophy className="w-3 h-3 text-[#C8A24A]" /> Opens straight to event
                   </span>
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                    <Check className="w-3 h-3" /> No accidental edits
+                    <Check className="w-3 h-3" /> Family is view-only
                   </span>
                 </div>
               </PhoneMockFrame>
@@ -488,7 +497,7 @@ export default function PlayerGuideModal({ isOpen, onClose, activeEvent }) {
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#8B1E24] shrink-0" />
               <span>
-                <strong className="text-stone-900">Quick Tip:</strong> Only one golfer per cart needs to keep score—everyone else updates live.
+                <strong className="text-stone-900">Quick Tip:</strong> Only one golfer per cart needs to keep score—everyone updates live, and attesting after 18 locks the card (Commish can unlock if needed).
               </span>
             </div>
             <button

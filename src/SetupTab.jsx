@@ -164,6 +164,8 @@ export default function SetupTab({
   const [commPushTitle, setCommPushTitle] = useState('');
   const [commPushBody, setCommPushBody] = useState('');
   const [commPushSending, setCommPushSending] = useState(false);
+  const [copiedLinkKey, setCopiedLinkKey] = useState(null);
+  const copiedLinkTimerRef = useRef(null);
 
   const [tripInfoDraft, setTripInfoDraft] = useState(() => ({
     location: activeEvent?.location || '',
@@ -185,8 +187,17 @@ export default function SetupTab({
   useEffect(() => {
     return () => {
       if (tripInfoTimerRef.current) clearTimeout(tripInfoTimerRef.current);
+      if (copiedLinkTimerRef.current) clearTimeout(copiedLinkTimerRef.current);
     };
   }, []);
+
+  const triggerSetupCopy = async (key, fn) => {
+    if (typeof fn !== 'function') return;
+    await fn();
+    setCopiedLinkKey(key);
+    if (copiedLinkTimerRef.current) clearTimeout(copiedLinkTimerRef.current);
+    copiedLinkTimerRef.current = setTimeout(() => setCopiedLinkKey(null), 2200);
+  };
 
   const handleTripInfoChange = (field, value) => {
     setTripInfoDraft((prev) => ({ ...prev, [field]: value }));
@@ -860,19 +871,37 @@ export default function SetupTab({
                   {handleCopyEventLink && (
                     <button
                       type="button"
-                      onClick={handleCopyEventLink}
-                      className="text-xs font-bold px-3 py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-800 transition-colors"
+                      onClick={() => triggerSetupCopy('event', handleCopyEventLink)}
+                      className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg transition-all active:scale-[0.98] ${
+                        copiedLinkKey === 'event'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-stone-900 text-white hover:bg-stone-800'
+                      }`}
                     >
-                      Copy Event Link
+                      {copiedLinkKey === 'event' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> Copied!
+                        </>
+                      ) : (
+                        'Copy Event Link'
+                      )}
                     </button>
                   )}
                   {handleCopySpectatorLink && (
                     <button
                       type="button"
-                      onClick={handleCopySpectatorLink}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-lg ${theme.softBtn}`}
+                      onClick={() => triggerSetupCopy('family', handleCopySpectatorLink)}
+                      className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg transition-all active:scale-[0.98] ${
+                        copiedLinkKey === 'family' ? 'bg-emerald-600 text-white' : theme.softBtn
+                      }`}
                     >
-                      Copy Family Link
+                      {copiedLinkKey === 'family' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> Copied!
+                        </>
+                      ) : (
+                        'Copy Family Link'
+                      )}
                     </button>
                   )}
                 </div>

@@ -297,8 +297,8 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
       cardH,
       '02. Score Fast on Hole View',
       [
-        'Opens right to your next unscored hole. Tap center for Par,',
-        '-/+ to adjust, with missed-hole guards & quick Undo.',
+        'Starts on your tee hole (#1-#18, wraps 18->1). Tap center for',
+        'Par, -/+ to adjust, with missed-hole guards & quick Undo.',
       ],
       'Scorecard'
     );
@@ -385,10 +385,10 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
       row2,
       cardW,
       cardH,
-      '03. 18-Hole Grid, Keep Awake & Offline',
+      '03. 18-Hole Grid, Attest & Offline',
       [
-        'Check totals & fix skipped holes in 18-Hole Grid. Toggle',
-        'Keep Awake in the cart — scores auto-save without service.',
+        'Check totals in 18-Hole Grid & toggle Keep Awake (auto-saves',
+        'offline). After 18, tap Review & Attest to lock your card.',
       ],
       'On-Course Tools'
     );
@@ -466,16 +466,18 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
     setText(doc, COLORS.burgundy);
     doc.text('35', bx + cols[5] + 17, ty + 42, { align: 'center' });
 
-    // Skipped hole alert bar
-    drawRoundedBox(doc, bx, by + 103, bw, 17, 4, COLORS.amber50, COLORS.amber200, 0.6);
+    // Review & Attest lock bar
+    drawRoundedBox(doc, bx, by + 103, bw, 17, 4, COLORS.emerald50, COLORS.emerald400, 0.7);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.6);
-    setText(doc, COLORS.amber900);
-    doc.text('1 skipped hole: Tap Hole 7 (Dave) to jump & fill', bx + 7, by + 114);
+    setText(doc, COLORS.emerald800);
+    doc.text('Review & Attest after 18 -> Locks Card', bx + 7, by + 114);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Commish can unlock', bx + bw - 7, by + 114, { align: 'right' });
   }
 
   // =========================================================================
-  // 04. MATCHES, TEE TIMES & 14 FORMATS
+  // 04. MATCHES, SHOTGUN STARTS & 15 FORMATS
   // =========================================================================
   {
     const { bx, by, bw } = drawCardShell(
@@ -484,10 +486,10 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
       row2,
       cardW,
       cardH,
-      '04. Matches, Tee Times & 14 Formats',
+      '04. Matches, Shotgun Starts & 15 Formats',
       [
-        'Supports 14 formats: Best Ball, 1v1, 2v2/Group Scramble, Alt Shot,',
-        'Pinehurst, Shamble, High-Low, 6-6-6 Sixes, Field Stroke & Stableford.',
+        '15 formats: Best Ball, Alt Shot (Match/Stroke), Scramble, 1v1,',
+        'Pinehurst, Shamble, High-Low, 6-6-6, Stableford & shotgun starts.',
       ],
       'Matches Tab'
     );
@@ -498,10 +500,11 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
     doc.setFontSize(7.4);
     setText(doc, COLORS.stone900);
     doc.text('Group 1  •  8:20 AM', bx + 8, by + 13);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    setText(doc, COLORS.stone500);
-    doc.text('6-6-6 • Holes 7-12', bx + bw - 8, by + 13, { align: 'right' });
+    drawRoundedBox(doc, bx + bw - 62, by + 4.5, 55, 12, 6, COLORS.amber50, COLORS.amber200, 0.6);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.3);
+    setText(doc, COLORS.amber900);
+    doc.text('Hole 10 Start', bx + bw - 34.5, by + 12.2, { align: 'center' });
 
     const halfW = (bw - 22) / 2;
     drawRoundedBox(doc, bx + 8, by + 20, halfW, 38, 4, COLORS.cream, COLORS.stone200, 0.6);
@@ -533,19 +536,19 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
     setDraw(doc, COLORS.stone100);
     doc.line(bx + 8, by + 66, bx + bw - 8, by + 66);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.7);
+    doc.setFontSize(6.6);
     setText(doc, COLORS.stone500);
-    doc.text('Auto-calculates USGA HCP allowances', bx + 8, by + 78);
+    doc.text('Auto USGA HCP & 36-hole Net/Gross splits', bx + 8, by + 78);
     doc.setFont('helvetica', 'bold');
     setText(doc, COLORS.burgundy);
     doc.text('Score Group ->', bx + bw - 8, by + 78, { align: 'right' });
 
-    // Ryder Match Play strip
+    // Format highlights strip
     drawRoundedBox(doc, bx, by + 93, bw, 26, 5, COLORS.white, COLORS.stone200, 0.7);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(7);
     setText(doc, COLORS.stone900);
-    doc.text('Alt Shot • High-Low • Stableford', bx + 8, by + 109);
+    doc.text('Alt Shot (Match/Stroke) • Scramble', bx + 8, by + 109);
     setText(doc, COLORS.burgundy);
     doc.text('Heaters 3 & 2', bx + bw - 8, by + 109, { align: 'right' });
   }
@@ -631,7 +634,7 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
   }
 
   // =========================================================================
-  // 06. SHARE WITH FAMILY BACK HOME
+  // 06. SHARE EVENT & FAMILY LINKS
   // =========================================================================
   {
     const { bx, by, bw } = drawCardShell(
@@ -640,45 +643,53 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
       row3,
       cardW,
       cardH,
-      '06. Share with Family Back Home',
+      '06. Share Event & Family Links',
       [
-        'Tap Share / Join to copy a view-only link so family can watch',
-        'live leaderboards, awards, and trip photos back home.',
+        'Tap Share / Join to send golfers a direct Copy Event Link or',
+        'share a view-only Family Link for live boards & trip photos.',
       ],
       'Share & Join'
     );
 
-    // Join code card
-    drawRoundedBox(doc, bx, by, bw, 40, 5, COLORS.white, COLORS.stone200, 0.7);
+    // Compact Join code bar
+    drawRoundedBox(doc, bx, by, bw, 26, 5, COLORS.white, COLORS.stone200, 0.7);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(7);
     setText(doc, COLORS.stone500);
-    doc.text('EVENT JOIN CODE', bx + bw / 2, by + 13, { align: 'center' });
+    doc.text('EVENT JOIN CODE', bx + 10, by + 15.5);
     doc.setFont('courier', 'bold');
-    doc.setFontSize(17);
+    doc.setFontSize(14);
     setText(doc, COLORS.burgundy);
-    doc.text(String(joinCode), bx + bw / 2, by + 32, { align: 'center' });
+    doc.text(String(joinCode), bx + bw - 10, by + 17, { align: 'right' });
 
-    // Family spectator card
-    drawRoundedBox(doc, bx, by + 46, bw, 52, 5, COLORS.creamSoft, COLORS.stone200, 0.7);
+    // Two one-tap share buttons card
+    drawRoundedBox(doc, bx, by + 32, bw, 68, 5, COLORS.creamSoft, COLORS.stone200, 0.7);
+
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.6);
-    setText(doc, COLORS.stone900);
-    doc.text('Family Spectator Link (View Only)', bx + 9, by + 60);
-    drawRoundedBox(doc, bx + 9, by + 68, bw - 18, 22, 5, COLORS.burgundy);
+    doc.setFontSize(7.1);
+    setText(doc, COLORS.stone700);
+    doc.text('Direct Event Link & Family Spectator Link', bx + 9, by + 44);
+
+    drawRoundedBox(doc, bx + 9, by + 50, bw - 18, 20, 5, COLORS.stone900);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.6);
+    doc.setFontSize(7.3);
     setText(doc, COLORS.white);
-    doc.text('Copy Family Spectator Link', bx + bw / 2, by + 81.5, { align: 'center' });
+    doc.text('Copy Event Link (Golfers)', bx + bw / 2, by + 62.5, { align: 'center' });
+
+    drawRoundedBox(doc, bx + 9, by + 74, bw - 18, 20, 5, COLORS.burgundy);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.3);
+    setText(doc, COLORS.white);
+    doc.text('Copy Family Link (View Only)', bx + bw / 2, by + 86.5, { align: 'center' });
 
     // Footer status strip
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.8);
     setText(doc, COLORS.stone500);
-    doc.text('Live Board + Trip Photos', bx + 2, by + 112);
+    doc.text('Opens straight to event', bx + 2, by + 114);
     doc.setFont('helvetica', 'bold');
     setText(doc, COLORS.emerald800);
-    doc.text('Read-Only • No accidental edits', bx + bw - 2, by + 112, { align: 'right' });
+    doc.text('Family is Read-Only', bx + bw - 2, by + 114, { align: 'right' });
   }
 
   // --- CLUBHOUSE FOOTER ---
@@ -688,13 +699,13 @@ export async function downloadPlayerGuidePdf({ activeEvent } = {}) {
   doc.line(marginX, footerY - 10, pageW - marginX, footerY - 10);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
+  doc.setFontSize(7.6);
   setText(doc, COLORS.burgundy);
   doc.text('Quick Tip:', marginX, footerY + 2);
   doc.setFont('helvetica', 'normal');
   setText(doc, COLORS.stone700);
   doc.text(
-    'Only one golfer per cart needs to keep score — everyone else updates live in real time.',
+    'One golfer per cart keeps score — attest after 18 to lock (Commish can unlock if needed).',
     marginX + 44,
     footerY + 2
   );

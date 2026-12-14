@@ -2,8 +2,8 @@
 // All overlay modals: Playing As, Event Switcher, Share/Join (with Family Spectator Link),
 // Create Event, Commissioner PIN, and Player Scorecard.
 
-import React, { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle2, Clock, Copy, Eye, Link2, Lock, Share2, ShieldCheck, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { BookOpen, Check, CheckCircle2, Clock, Copy, Eye, Link2, Lock, Share2, ShieldCheck, X } from 'lucide-react';
 import { COMMISSIONER_PIN } from './seedData';
 import { EventTypeBadge, PlayerScorecardModal } from './golfUtils';
 import MyGolfCard from './MyGolfCard';
@@ -298,6 +298,23 @@ export default function AppModals({
     ? masterPlayers.find((mp) => mp.id === playingAsPlayer.playerId)
     : null;
 
+  const [copiedKey, setCopiedKey] = useState(null);
+  const copiedTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const triggerCopyFeedback = async (key, fn) => {
+    if (typeof fn !== 'function') return;
+    await fn();
+    setCopiedKey(key);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopiedKey(null), 2200);
+  };
+
   return (
     <>
       {showPlayingAsModal && (
@@ -480,10 +497,21 @@ export default function AppModals({
                   All golfers connected to this app sync live in real time.
                 </p>
                 <button
-                  onClick={handleCopyGroupText}
-                  className={`mt-3 w-full py-2.5 rounded-xl ${theme.headerBg} text-white text-xs font-bold flex items-center justify-center gap-1.5`}
+                  type="button"
+                  onClick={() => triggerCopyFeedback('recap', handleCopyGroupText)}
+                  className={`mt-3 w-full py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] ${
+                    copiedKey === 'recap' ? 'bg-emerald-600' : theme.headerBg
+                  }`}
                 >
-                  <Copy className="w-3.5 h-3.5" /> Copy Standings &amp; Join Code
+                  {copiedKey === 'recap' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" /> Copied Standings!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 shrink-0" /> Copy Standings &amp; Join Code
+                    </>
+                  )}
                 </button>
               </div>
 
@@ -500,19 +528,41 @@ export default function AppModals({
                     {eventUrl && handleCopyEventLink && (
                       <button
                         type="button"
-                        onClick={handleCopyEventLink}
-                        className="w-full py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                        onClick={() => triggerCopyFeedback('event', handleCopyEventLink)}
+                        className={`w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] ${
+                          copiedKey === 'event'
+                            ? 'bg-emerald-600'
+                            : 'bg-stone-900 hover:bg-stone-800'
+                        }`}
                       >
-                        <Link2 className="w-3.5 h-3.5 shrink-0" /> Copy Event Link
+                        {copiedKey === 'event' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 shrink-0" /> Event Link Copied!
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5 shrink-0" /> Copy Event Link
+                          </>
+                        )}
                       </button>
                     )}
                     {spectatorUrl && handleCopySpectatorLink && (
                       <button
                         type="button"
-                        onClick={handleCopySpectatorLink}
-                        className={`w-full py-2.5 px-3 rounded-xl ${theme.solidBtn} text-xs font-bold flex items-center justify-center gap-1.5`}
+                        onClick={() => triggerCopyFeedback('family', handleCopySpectatorLink)}
+                        className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] ${
+                          copiedKey === 'family' ? 'bg-emerald-600 text-white' : theme.solidBtn
+                        }`}
                       >
-                        <Eye className="w-3.5 h-3.5 shrink-0" /> Copy Family Link
+                        {copiedKey === 'family' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 shrink-0" /> Family Link Copied!
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5 shrink-0" /> Copy Family Link
+                          </>
+                        )}
                       </button>
                     )}
                   </div>

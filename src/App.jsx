@@ -3487,20 +3487,33 @@ export default function App() {
     return `${base}?event=${encodeURIComponent(activeEvent.id)}`;
   }, [activeEvent]);
 
+  const copyTextSafely = async (value) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch {
+      // fall back to hidden readonly textarea below
+    }
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    return true;
+  };
+
   const handleCopyEventLink = async () => {
     if (!eventUrl) return;
-    try {
-      await navigator.clipboard.writeText(eventUrl);
-      showToast('Event Link copied for golfers!');
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = eventUrl;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      showToast('Event Link copied for golfers!');
-    }
+    await copyTextSafely(eventUrl);
+    showToast('Event Link copied for golfers!');
   };
 
   const spectatorUrl = useMemo(() => {
@@ -3514,18 +3527,8 @@ export default function App() {
 
   const handleCopySpectatorLink = async () => {
     if (!spectatorUrl) return;
-    try {
-      await navigator.clipboard.writeText(spectatorUrl);
-      showToast('Family Spectator Link copied!');
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = spectatorUrl;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      showToast('Family Spectator Link copied!');
-    }
+    await copyTextSafely(spectatorUrl);
+    showToast('Family Spectator Link copied!');
   };
 
   if (loadingData || !activeEvent || !activeRound) {
@@ -3573,7 +3576,10 @@ export default function App() {
       } sm:pb-12 font-sans`}
     >
       {toast && (
-        <div className="fixed left-1/2 -translate-x-1/2 z-50" style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}>
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-[80] pointer-events-none max-w-[92vw]"
+          style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}
+        >
           <div
             className={`flex items-center gap-2 px-4 py-2.5 rounded-full shadow-xl text-sm font-semibold border ${
               toast.type === 'error'
