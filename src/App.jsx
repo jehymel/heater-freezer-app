@@ -2700,6 +2700,23 @@ export default function App() {
     }
   };
 
+  const handleRemoveFromHallOfFame = async (eventId) => {
+    if (!user || !eventId) return;
+    const targetEv = events.find((e) => e.id === eventId);
+    if (!targetEv) return;
+    try {
+      await updateDoc(publicDoc('golf_events', eventId), {
+        status: 'active',
+        championSummary: null,
+        updatedAt: Date.now()
+      });
+      showToast(`Removed ${targetEv.name} from Hall of Fame (scores kept)`);
+    } catch (err) {
+      console.error('Remove from Hall of Fame error:', err);
+      showToast('Failed to remove champion card', 'error');
+    }
+  };
+
   const handlePostSpectatorMessage = async ({ senderName, body, roundId, roundName }) => {
     if (!user || !activeEvent || !body?.trim()) return false;
     const id = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -4395,6 +4412,7 @@ export default function App() {
             handleCompleteAndCrownChampion={handleCompleteAndCrownChampion}
             handleAddPastChampion={handleAddPastChampion}
             handleDeletePastChampion={handleDeletePastChampion}
+            handleRemoveFromHallOfFame={handleRemoveFromHallOfFame}
             handleUpdateMasterPlayer={handleUpdateMasterPlayer}
             EventTypeBadge={EventTypeBadge}
           />

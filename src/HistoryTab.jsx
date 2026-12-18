@@ -20,10 +20,12 @@ export default function HistoryTab({
   handleCompleteAndCrownChampion,
   handleAddPastChampion,
   handleDeletePastChampion,
+  handleRemoveFromHallOfFame,
   handleUpdateMasterPlayer,
   EventTypeBadge
 }) {
   const [showPastChampForm, setShowPastChampForm] = useState(false);
+  const [confirmRemoveId, setConfirmRemoveId] = useState(null);
   const [pastChampForm, setPastChampForm] = useState({
     name: '',
     year: String(new Date().getFullYear() - 1),
@@ -263,23 +265,57 @@ export default function HistoryTab({
                       </div>
                     )}
                   </div>
-                  {isHist ? (
-                    canManage && handleDeletePastChampion ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeletePastChampion(ev.id);
-                        }}
-                        className="p-1.5 text-stone-400 hover:text-red-700 rounded-lg hover:bg-red-50 shrink-0"
-                        title="Delete Archive Entry"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    ) : null
-                  ) : !isSpectator ? (
-                    <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
-                  ) : null}
+                  <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {canManage &&
+                      ((isHist && handleDeletePastChampion) || (!isHist && handleRemoveFromHallOfFame)) &&
+                      (confirmRemoveId === ev.id ? (
+                        <div className="flex items-center gap-1 bg-red-50 border border-red-200 rounded-lg px-2 py-1">
+                          <span className="text-[11px] font-bold text-red-800">Remove?</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isHist) {
+                                handleDeletePastChampion(ev.id);
+                              } else {
+                                handleRemoveFromHallOfFame(ev.id);
+                              }
+                              setConfirmRemoveId(null);
+                            }}
+                            className="px-2 py-0.5 rounded bg-red-700 text-white text-[11px] font-bold hover:bg-red-800"
+                          >
+                            Yes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveId(null)}
+                            className="px-2 py-0.5 rounded bg-white border border-stone-300 text-stone-700 text-[11px] font-bold"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveId(ev.id)}
+                          className="p-1.5 text-stone-400 hover:text-red-700 rounded-lg hover:bg-red-50 transition-colors"
+                          title={
+                            isHist
+                              ? 'Delete Archive Entry'
+                              : 'Remove from Hall of Fame (keeps event & scores)'
+                          }
+                          aria-label={
+                            isHist
+                              ? `Delete ${ev.name} archive entry`
+                              : `Remove ${ev.name} from Hall of Fame`
+                          }
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      ))}
+                    {!isHist && !isSpectator && (
+                      <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
+                    )}
+                  </div>
                 </div>
               );
             })
