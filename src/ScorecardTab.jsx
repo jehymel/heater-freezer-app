@@ -1493,7 +1493,18 @@ export default function ScorecardTab({
           )}
 
           <div className="text-[11px] text-stone-500 px-1 flex flex-wrap items-center justify-between gap-2">
-            <span>Tap any hole to edit · <span className="sm:hidden">Swipe → for more holes</span><span className="hidden sm:inline">Full 18-hole overview</span></span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                Tap any hole to edit · <span className="sm:hidden">Swipe → for more holes</span>
+                <span className="hidden sm:inline">Full 18-hole overview</span>
+              </span>
+              {activeRound?.useNet !== false && (
+                <span className="inline-flex items-center gap-1 text-stone-600 font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-600 inline-block" />
+                  Stroke hole
+                </span>
+              )}
+            </span>
             <button
               type="button"
               onClick={() => setShowRoundReview(true)}
@@ -1520,10 +1531,22 @@ export default function ScorecardTab({
                   name: pair.label,
                   color: pair.team?.color || '#0B3D2E',
                   scores: nineHoles.map((h) => getPairHoleGross(pair.playerIds, h.number)),
+                  strokesByHole: nineHoles.map((h, i) =>
+                    showNetCol
+                      ? getStrokesForHole(pair.teamHcp, h.si ?? h.handicap ?? i + startIdx + 1)
+                      : 0
+                  ),
                   stats: getPairRoundStats(pair)
                 }))
               : filteredScorecardPlayers.map((rp) => {
                   const team = (activeEvent.teams || []).find((t) => t.id === rp.teamId);
+                  const courseHcp = calculateCourseHandicap(
+                    rp.handicap,
+                    activeCourse,
+                    activeCourse?.parTotal,
+                    useCourseHandicap
+                  );
+                  const effHcp = getEffectiveIndividualHandicap(courseHcp, activeRoundFormat.id);
                   return {
                     id: rp.playerId,
                     name: rp.name,
@@ -1536,6 +1559,11 @@ export default function ScorecardTab({
                         rp.playerId,
                         h.number
                       )
+                    ),
+                    strokesByHole: nineHoles.map((h, i) =>
+                      showNetCol
+                        ? getStrokesOnHole(effHcp, h.si ?? h.handicap ?? i + startIdx + 1)
+                        : 0
                     ),
                     stats: calculatePlayerRoundStats(
                       rp,
@@ -1569,7 +1597,7 @@ export default function ScorecardTab({
                           return (
                             <th
                               key={h.number}
-                              className={`py-2 px-1 min-w-[38px] ${
+                              className={`py-2 px-1 min-w-[46px] ${
                                 isActiveCol ? 'bg-amber-400/30 ring-1 ring-inset ring-amber-300/60' : ''
                               }`}
                             >
@@ -1656,11 +1684,12 @@ export default function ScorecardTab({
                             </td>
                             {nineHoles.map((h, i) => {
                               const g = row.scores[i];
+                              const holeStrokes = row.strokesByHole[i] || 0;
                               const isActiveCol = startIdx + i === safeHoleIdx;
                               return (
                                 <td
                                   key={h.number}
-                                  className={`py-1 px-0.5 ${
+                                  className={`relative py-1 px-0.5 border-l border-stone-100/80 ${
                                     isActiveCol
                                       ? 'bg-amber-50/80'
                                       : g === null
@@ -1674,9 +1703,36 @@ export default function ScorecardTab({
                                       setActiveHoleIdx(startIdx + i);
                                       setViewMode('hole');
                                     }}
-                                    className="w-full min-h-[40px] flex items-center justify-center rounded-lg hover:bg-stone-100 active:bg-stone-200/70 py-1.5"
-                                    title={`Edit Hole ${h.number}`}
+                                    className="relative w-full min-h-[46px] flex items-center justify-center rounded-lg hover:bg-stone-100 active:bg-stone-200/70 pt-3 pb-1.5 px-1"
+                                    title={`Edit Hole ${h.number}${
+                                      holeStrokes > 0
+                                        ? ` · Gets ${holeStrokes} stroke${holeStrokes > 1 ? 's' : ''}`
+                                        : holeStrokes < 0
+                                        ? ` · Gives ${Math.abs(holeStrokes)} stroke${Math.abs(holeStrokes) > 1 ? 's' : ''}`
+                                        : ''
+                                    }`}
                                   >
+                                    {holeStrokes > 0 && (
+                                      <span
+                                        className="absolute top-[3px] right-1 flex items-center gap-[2px] pointer-events-none"
+                                        aria-label={`Receives ${holeStrokes} stroke${holeStrokes > 1 ? 's' : ''}`}
+                                      >
+                                        {Array.from({ length: Math.min(holeStrokes, 3) }).map((_, dotIdx) => (
+                                          <span
+                                            key={dotIdx}
+                                            className="w-[5px] h-[5px] rounded-full bg-amber-600 inline-block"
+                                          />
+                                        ))}
+                                      </span>
+                                    )}
+                                    {holeStrokes < 0 && (
+                                      <span
+                                        className="absolute top-[2px] right-1 text-[8px] font-extrabold leading-none text-red-700 pointer-events-none"
+                                        aria-label={`Gives ${Math.abs(holeStrokes)} stroke${Math.abs(holeStrokes) > 1 ? 's' : ''}`}
+                                      >
+                                        +{Math.abs(holeStrokes)}
+                                      </span>
+                                    )}
                                     <ScoreBadge score={g} par={h.par} size="sm" />
                                   </button>
                                 </td>

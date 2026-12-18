@@ -381,14 +381,43 @@ export function PlayerScorecardModal({
                 <td className="py-2 px-2 text-left font-bold text-stone-800">Gross</td>
                 {slice.map((h, idx) => {
                   const g = stats.grossByHole[startIdx + idx];
-                  const strokes = getStrokesOnHole(courseHcp, h.si);
+                  const strokes =
+                    activeModalRound?.useNet !== false ? getStrokesOnHole(courseHcp, h.si) : 0;
                   return (
-                    <td key={h.number} className="py-1.5 px-1">
-                      <div className="flex flex-col items-center gap-0.5">
+                    <td
+                      key={h.number}
+                      className="relative pt-3 pb-1.5 px-1 border-l border-stone-100 min-w-[44px]"
+                      title={
+                        strokes > 0
+                          ? `Receives ${strokes} stroke${strokes > 1 ? 's' : ''}`
+                          : strokes < 0
+                          ? `Gives ${Math.abs(strokes)} stroke${Math.abs(strokes) > 1 ? 's' : ''}`
+                          : undefined
+                      }
+                    >
+                      {strokes > 0 && (
+                        <span
+                          className="absolute top-[3px] right-1 flex items-center gap-[2px] pointer-events-none"
+                          aria-label={`Receives ${strokes} stroke${strokes > 1 ? 's' : ''}`}
+                        >
+                          {Array.from({ length: Math.min(strokes, 3) }).map((_, dotIdx) => (
+                            <span
+                              key={dotIdx}
+                              className="w-[5px] h-[5px] rounded-full bg-amber-600 inline-block"
+                            />
+                          ))}
+                        </span>
+                      )}
+                      {strokes < 0 && (
+                        <span
+                          className="absolute top-[2px] right-1 text-[8px] font-extrabold leading-none text-red-700 pointer-events-none"
+                          aria-label={`Gives ${Math.abs(strokes)} stroke${Math.abs(strokes) > 1 ? 's' : ''}`}
+                        >
+                          +{Math.abs(strokes)}
+                        </span>
+                      )}
+                      <div className="flex items-center justify-center">
                         <ScoreBadge score={g} par={h.par} size="sm" />
-                        <div className="h-2 flex items-center">
-                          <StrokeDots strokes={strokes} />
-                        </div>
                       </div>
                     </td>
                   );
